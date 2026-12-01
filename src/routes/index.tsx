@@ -1,22 +1,715 @@
 import { createFileRoute } from "@tanstack/react-router";
+import {
+  BarChart3,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  HardDrive,
+  LayoutDashboard,
+  ListOrdered,
+  Moon,
+  PiggyBank,
+  Plus,
+  Settings,
+  Share,
+  Sun,
+  Wallet,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
+import { BudgetsView } from "@/components/expense-tracker/budgets-view";
+import {
+  ExpenseFormDialog,
+  type ExpenseFormValues,
+} from "@/components/expense-tracker/expense-form-dialog";
+import { InsightsView } from "@/components/expense-tracker/insights-view";
+import { OverviewView } from "@/components/expense-tracker/overview-view";
+import { SettingsBackupDialog } from "@/components/expense-tracker/settings-backup-dialog";
+import { TransactionsView } from "@/components/expense-tracker/transactions-view";
+import { Button } from "@/components/ui/button";
+import {
+  APP_NAME,
+  evaluateBudgetAlerts,
+  formatLocalDate,
+  monthKeyFromDate,
+  monthKeyToBudgetDate,
+  monthLabel,
+  nextMonthKey,
+  previousMonthKey,
+  type BackupPayload,
+  type BudgetEntry,
+  type CategoryEntry,
+  type ExpenseEntry,
+} from "@/lib/expense-domain";
+import {
+  buildRestoredLocalData,
+  createDefaultLocalData,
+  deleteBudgetFromDb,
+  deleteCategoryFromDb,
+  deleteExpenseFromDb,
+  dismissInstallBanner,
+  ensurePersistentStorage,
+  generateUuid,
+  isInstallBannerDismissed,
+  loadLocalDatabase,
+  putBudgetInDb,
+  putCategoryInDb,
+  putExpenseInDb,
+  replaceAllDataInDb,
+  savePreferencesInDb,
+  type AppPreferences,
+  type LocalWorkspaceData,
+} from "@/lib/local-db";
+import { applyThemePreference, usePwaInstall } from "@/lib/pwa";
+import { cn } from "@/lib/utils";
 
-// The home route ships no og:image, so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
+type ActiveTab = "overview" | "transactions" | "insights" | "budgets";
+
 export const Route = createFileRoute("/")({
-  component: Index,
+  head: () => ({
+    meta: [
+      { title: APP_NAME },
+      {
+        name: "description",
+        content:
+          "Private offline-first personal expense tracker stored locally on your device with budgets, insights, and JSON/CSV backup.",
+      },
+    ],
+  }),
+  component: ExpensesTrackerPage,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+function ExpensesTrackerPage() {
+  const [hydrated, setHydrated] = useState(false);
+  const [today, setToday] = useState(() => formatLocalDate(new Date()));
+  const [monthKey, setMonthKey] = useState(() => monthKeyFromDate(new Date()));
+  const [activeTab, setActiveTab] = useState<ActiveTab>("overview");
+
+  const [data, setData] = useState<LocalWorkspaceData>(() => createDefaultLocalData());
+  const [storagePersisted, setStoragePersisted] = useState(false);
+  const [storageUsageBytes, setStorageUsageBytes] = useState<number | null>(null);
+  const [bannerDismissed, setBannerDismissed] = useState(true);
+
+  const [expenseModalOpen, setExpenseModalOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<ExpenseEntry | null>(null);
+  const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
+
+  const { canPromptInstall, isInstalled, isIos, promptInstall } = usePwaInstall();
+
+  useEffect(() => {
+    const localToday = formatLocalDate(new Date());
+    setToday(localToday);
+    setMonthKey(localToday.slice(0, 7));
+    setBannerDismissed(isInstallBannerDismissed());
+
+    // Handle PWA home-screen shortcut (?action=add)
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("action") === "add") {
+      setExpenseModalOpen(true);
+    }
+
+    let mounted = true;
+    loadLocalDatabase()
+      .then((loaded) => {
+        if (!mounted) return;
+        setData(loaded);
+        applyThemePreference(loaded.preferences.theme);
+        setHydrated(true);
+      })
+      .catch((error) => {
+        console.error("[LocalDB] Failed to initialize:", error);
+        if (mounted) setHydrated(true);
+      });
+
+    ensurePersistentStorage()
+      .then((info) => {
+        if (!mounted) return;
+        setStoragePersisted(info.persisted);
+        setStorageUsageBytes(info.usageBytes);
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || data.preferences.theme !== "system" || typeof window === "undefined") return;
+    const mql = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => applyThemePreference("system");
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
+  }, [hydrated, data.preferences.theme]);
+
+  const updatePreferences = useCallback((next: AppPreferences) => {
+    setData((prev) => ({ ...prev, preferences: next }));
+    applyThemePreference(next.theme);
+    void savePreferencesInDb(next);
+  }, []);
+
+  const toggleQuickTheme = () => {
+    const isCurrentlyDark =
+      typeof document !== "undefined" && document.documentElement.classList.contains("dark");
+    updatePreferences({ ...data.preferences, theme: isCurrentlyDark ? "light" : "dark" });
+  };
+
+  const checkBudgetThresholdsAfterChange = (
+    nextExpenses: readonly ExpenseEntry[],
+    nextCategories: readonly CategoryEntry[],
+    nextBudgets: readonly BudgetEntry[],
+    targetMonthKey: string,
+  ) => {
+    const evaluation = evaluateBudgetAlerts(
+      nextExpenses,
+      nextCategories,
+      nextBudgets,
+      targetMonthKey,
+    );
+    const exceeded = evaluation.alerts.filter((a) => a.status.level === "exceeded");
+    const approaching = evaluation.alerts.filter((a) => a.status.level === "approaching");
+    if (exceeded.length > 0) {
+      toast.error(
+        `Budget exceeded: ${exceeded.map((a) => `${a.label} (${Math.round(a.status.percentage)}%)`).join(", ")}`,
+      );
+    } else if (approaching.length > 0) {
+      toast.warning(
+        `Approaching budget limit: ${approaching.map((a) => `${a.label} (${Math.round(a.status.percentage)}%)`).join(", ")}`,
+      );
+    }
+  };
+
+  const handleSaveExpense = (values: ExpenseFormValues, keepOpen = false) => {
+    const now = new Date().toISOString();
+    const entry: ExpenseEntry = editingExpense
+      ? {
+          ...editingExpense,
+          amount_minor: values.amountMinor,
+          category_id: values.categoryId,
+          spent_on: values.spentOn,
+          payment_method: values.paymentMethod,
+          note: values.note,
+          updated_at: now,
+        }
+      : {
+          id: generateUuid(),
+          user_id: "local",
+          amount_minor: values.amountMinor,
+          category_id: values.categoryId,
+          spent_on: values.spentOn,
+          payment_method: values.paymentMethod,
+          note: values.note,
+          created_at: now,
+          updated_at: now,
+          deleted_at: null,
+        };
+
+    const nextExpenses = editingExpense
+      ? data.expenses.map((item) => (item.id === entry.id ? entry : item))
+      : [entry, ...data.expenses];
+
+    setData((prev) => ({ ...prev, expenses: nextExpenses }));
+    void putExpenseInDb(entry);
+
+    toast.success(editingExpense ? "Expense updated" : "Expense saved to device");
+    checkBudgetThresholdsAfterChange(
+      nextExpenses,
+      data.categories,
+      data.budgets,
+      values.spentOn.slice(0, 7),
+    );
+
+    if (!keepOpen) {
+      setExpenseModalOpen(false);
+      setEditingExpense(null);
+    }
+  };
+
+  const handleDeleteExpense = (expense: ExpenseEntry) => {
+    setData((prev) => ({
+      ...prev,
+      expenses: prev.expenses.filter((item) => item.id !== expense.id),
+    }));
+    void deleteExpenseFromDb(expense.id);
+
+    toast("Expense deleted", {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          const restored: ExpenseEntry = {
+            ...expense,
+            deleted_at: null,
+            updated_at: new Date().toISOString(),
+          };
+          setData((prev) => ({
+            ...prev,
+            expenses: [restored, ...prev.expenses],
+          }));
+          void putExpenseInDb(restored);
+        },
+      },
+    });
+  };
+
+  const handleCreateCategory = (input: {
+    name: string;
+    iconKey: string;
+    colorKey: string;
+  }): CategoryEntry => {
+    const created: CategoryEntry = {
+      id: generateUuid(),
+      user_id: "local",
+      name: input.name,
+      icon_key: input.iconKey,
+      color_key: input.colorKey,
+      created_at: new Date().toISOString(),
+    };
+
+    setData((prev) => ({
+      ...prev,
+      categories: [...prev.categories, created],
+    }));
+    void putCategoryInDb(created);
+    toast.success(`Category "${created.name}" added`);
+    return created;
+  };
+
+  const handleUpdateCategory = (
+    category: CategoryEntry,
+    updates: { name: string; iconKey: string; colorKey: string },
+  ) => {
+    const updated: CategoryEntry = {
+      ...category,
+      name: updates.name,
+      icon_key: updates.iconKey,
+      color_key: updates.colorKey,
+    };
+    setData((prev) => ({
+      ...prev,
+      categories: prev.categories.map((item) => (item.id === updated.id ? updated : item)),
+    }));
+    void putCategoryInDb(updated);
+    toast.success(`Category "${updated.name}" updated`);
+  };
+
+  const handleDeleteCategory = (category: CategoryEntry) => {
+    setData((prev) => ({
+      ...prev,
+      categories: prev.categories.filter((c) => c.id !== category.id || c.user_id === null),
+      expenses: prev.expenses.map((e) =>
+        e.category_id === category.id ? { ...e, category_id: null } : e,
+      ),
+      budgets: prev.budgets.filter((b) => b.category_id !== category.id),
+    }));
+    void deleteCategoryFromDb(category.id);
+    toast.success(`Category "${category.name}" removed`);
+  };
+
+  const handleSaveBudget = (categoryId: string | null, amountMinor: number) => {
+    const now = new Date().toISOString();
+    const budgetDate = monthKeyToBudgetDate(monthKey);
+    const existing = data.budgets.find(
+      (b) => b.budget_month === budgetDate && b.category_id === categoryId,
+    );
+
+    const budget: BudgetEntry = existing
+      ? { ...existing, amount_minor: amountMinor, updated_at: now }
+      : {
+          id: generateUuid(),
+          user_id: "local",
+          category_id: categoryId,
+          budget_month: budgetDate,
+          amount_minor: amountMinor,
+          created_at: now,
+          updated_at: now,
+        };
+
+    const nextBudgets = existing
+      ? data.budgets.map((b) => (b.id === budget.id ? budget : b))
+      : [...data.budgets, budget];
+
+    setData((prev) => ({ ...prev, budgets: nextBudgets }));
+    void putBudgetInDb(budget);
+    toast.success(categoryId ? "Category budget saved" : "Monthly budget saved");
+    checkBudgetThresholdsAfterChange(data.expenses, data.categories, nextBudgets, monthKey);
+  };
+
+  const handleDeleteBudget = (budget: BudgetEntry) => {
+    setData((prev) => ({
+      ...prev,
+      budgets: prev.budgets.filter((b) => b.id !== budget.id),
+    }));
+    void deleteBudgetFromDb(budget.id);
+    toast.success("Budget removed");
+  };
+
+  const handleRestoreBackup = async (payload: BackupPayload, mode: "merge" | "replace") => {
+    const restored = buildRestoredLocalData(data, payload, mode);
+    await replaceAllDataInDb(restored);
+    setData((prev) => ({
+      ...prev,
+      categories: restored.categories,
+      expenses: restored.expenses,
+      budgets: restored.budgets,
+    }));
+  };
+
+  const defaultExpenseDate = monthKey === today.slice(0, 7) ? today : `${monthKey}-01`;
+  const currentMonthKey = today.slice(0, 7);
+  const showInstallBanner = !bannerDismissed && !isInstalled && (canPromptInstall || isIos);
+
+  const navItems: Array<{ id: ActiveTab; label: string; icon: typeof LayoutDashboard }> = [
+    { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "transactions", label: "Transactions", icon: ListOrdered },
+    { id: "insights", label: "Insights", icon: BarChart3 },
+    { id: "budgets", label: "Budgets", icon: PiggyBank },
+  ];
+
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
+    <div className="min-h-dvh bg-background pb-24 md:pb-10">
+      {/* Top App Bar */}
+      <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
+              <Wallet className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-bold tracking-tight sm:text-lg">{APP_NAME}</h1>
+              <button
+                type="button"
+                onClick={() => setSettingsDialogOpen(true)}
+                className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+              >
+                <HardDrive className="h-3 w-3 text-primary" />
+                <span>Stored privately on device · Offline ready</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {canPromptInstall && !isInstalled && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void promptInstall()}
+                className="hidden sm:inline-flex"
+              >
+                <Download className="mr-1.5 h-3.5 w-3.5" />
+                Install App
+              </Button>
+            )}
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={toggleQuickTheme}
+              aria-label="Toggle light or dark theme"
+              title="Toggle light or dark theme"
+            >
+              <Sun className="h-4 w-4 scale-100 rotate-0 transition-all dark:scale-0 dark:-rotate-90" />
+              <Moon className="absolute h-4 w-4 scale-0 rotate-90 transition-all dark:scale-100 dark:rotate-0" />
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => setSettingsDialogOpen(true)}
+              aria-label="Backup, storage, and settings"
+              title="Backup, storage, and settings"
+            >
+              <Settings className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+
+        {/* Month switcher & Desktop Navigation */}
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 border-t px-4 py-2">
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => setMonthKey((prev) => previousMonthKey(prev))}
+              aria-label="Previous month"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <button
+              type="button"
+              onClick={() => setMonthKey(currentMonthKey)}
+              className="min-w-[140px] rounded-lg px-2 py-1 text-center text-sm font-semibold transition-colors hover:bg-muted"
+              title={monthKey !== currentMonthKey ? "Jump back to current month" : "Current month"}
+            >
+              {monthLabel(monthKey)}
+            </button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8"
+              onClick={() => setMonthKey((prev) => nextMonthKey(prev))}
+              aria-label="Next month"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+            {monthKey !== currentMonthKey && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs text-primary"
+                onClick={() => setMonthKey(currentMonthKey)}
+              >
+                Today
+              </Button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+                      active
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="h-4 w-4" />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <Button
+              type="button"
+              size="sm"
+              className="hidden md:inline-flex"
+              onClick={() => {
+                setEditingExpense(null);
+                setExpenseModalOpen(true);
+              }}
+            >
+              <Plus className="mr-1 h-4 w-4" />
+              Add Expense
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-5xl space-y-4 px-4 py-4 sm:py-6">
+        {showInstallBanner && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/8 px-3.5 py-2.5 text-xs">
+            <div className="flex items-center gap-2.5">
+              {isIos ? (
+                <Share className="h-4 w-4 shrink-0 text-primary" />
+              ) : (
+                <Download className="h-4 w-4 shrink-0 text-primary" />
+              )}
+              <span>
+                {isIos ? (
+                  <>
+                    Install on iPhone: tap <strong>Share</strong> then{" "}
+                    <strong>Add to Home Screen</strong>.
+                  </>
+                ) : (
+                  <>
+                    Install <strong>{APP_NAME}</strong> on your phone for instant offline access.
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {canPromptInstall && (
+                <Button
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => void promptInstall()}
+                >
+                  Install
+                </Button>
+              )}
+              <button
+                type="button"
+                aria-label="Dismiss install prompt"
+                onClick={() => {
+                  dismissInstallBanner();
+                  setBannerDismissed(true);
+                }}
+                className="rounded-md p-1 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeTab === "overview" && (
+          <OverviewView
+            expenses={data.expenses}
+            categories={data.categories}
+            budgets={data.budgets}
+            monthKey={monthKey}
+            today={today}
+            currency={data.preferences.currency}
+            onAddExpense={() => {
+              setEditingExpense(null);
+              setExpenseModalOpen(true);
+            }}
+            onEditExpense={(exp) => {
+              setEditingExpense(exp);
+              setExpenseModalOpen(true);
+            }}
+            onNavigateTab={setActiveTab}
+          />
+        )}
+
+        {activeTab === "transactions" && (
+          <TransactionsView
+            expenses={data.expenses}
+            categories={data.categories}
+            monthKey={monthKey}
+            today={today}
+            currency={data.preferences.currency}
+            onAddExpense={() => {
+              setEditingExpense(null);
+              setExpenseModalOpen(true);
+            }}
+            onEditExpense={(exp) => {
+              setEditingExpense(exp);
+              setExpenseModalOpen(true);
+            }}
+            onDeleteExpense={handleDeleteExpense}
+          />
+        )}
+
+        {activeTab === "insights" && (
+          <InsightsView
+            expenses={data.expenses}
+            categories={data.categories}
+            monthKey={monthKey}
+            currency={data.preferences.currency}
+          />
+        )}
+
+        {activeTab === "budgets" && (
+          <BudgetsView
+            expenses={data.expenses}
+            categories={data.categories}
+            budgets={data.budgets}
+            monthKey={monthKey}
+            currency={data.preferences.currency}
+            onSaveBudget={handleSaveBudget}
+            onDeleteBudget={handleDeleteBudget}
+            onCreateCategory={handleCreateCategory}
+            onUpdateCategory={handleUpdateCategory}
+            onDeleteCategory={handleDeleteCategory}
+          />
+        )}
+      </main>
+
+      {/* Mobile Bottom Navigation + Quick Add FAB */}
+      <nav
+        aria-label="Mobile navigation"
+        className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur-md md:hidden"
+      >
+        <div className="mx-auto grid max-w-lg grid-cols-5 items-center px-2 py-1.5">
+          {navItems.slice(0, 2).map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={cn(
+                  "flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors",
+                  active ? "text-primary" : "text-muted-foreground",
+                )}
+              >
+                <Icon className="h-5 w-5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                setEditingExpense(null);
+                setExpenseModalOpen(true);
+              }}
+              aria-label="Add Expense"
+              className="-mt-5 flex h-13 w-13 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg transition-transform active:scale-95"
+            >
+              <Plus className="h-6 w-6" />
+            </button>
+          </div>
+
+          {navItems.slice(2).map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={cn(
+                  "flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors",
+                  active ? "text-primary" : "text-muted-foreground",
+                )}
+              >
+                <Icon className="h-5 w-5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Modals & Drawers */}
+      <ExpenseFormDialog
+        open={expenseModalOpen}
+        onOpenChange={(open) => {
+          setExpenseModalOpen(open);
+          if (!open) setEditingExpense(null);
+        }}
+        categories={data.categories}
+        editingExpense={editingExpense}
+        defaultDate={defaultExpenseDate}
+        onSave={handleSaveExpense}
+        onDelete={handleDeleteExpense}
+        onCreateCategory={handleCreateCategory}
+      />
+
+      <SettingsBackupDialog
+        open={settingsDialogOpen}
+        onOpenChange={setSettingsDialogOpen}
+        preferences={data.preferences}
+        onUpdatePreferences={updatePreferences}
+        categories={data.categories}
+        expenses={data.expenses}
+        budgets={data.budgets}
+        storageEngine={data.storageEngine}
+        storagePersisted={storagePersisted}
+        storageUsageBytes={storageUsageBytes}
+        onRestoreBackup={handleRestoreBackup}
       />
     </div>
   );

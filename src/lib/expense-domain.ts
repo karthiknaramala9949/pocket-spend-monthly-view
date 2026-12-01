@@ -1,3 +1,7 @@
+import { z } from "zod";
+
+export const APP_NAME = "Expenses Tracker";
+
 export type ExpenseEntry = {
   id: string;
   amount_minor: number;
@@ -47,11 +51,150 @@ export type BudgetStatus = {
   level: BudgetLevel;
 };
 
+export type CategoryBreakdownItem = {
+  categoryId: string | null;
+  category: CategoryEntry | null;
+  name: string;
+  iconKey: string;
+  colorKey: string;
+  amountMinor: number;
+  count: number;
+  percentage: number;
+};
+
+export type PaymentMethodBreakdownItem = {
+  method: string;
+  amountMinor: number;
+  count: number;
+  percentage: number;
+};
+
+export type ExpenseSortBy = "date_desc" | "date_asc" | "amount_desc" | "amount_asc";
+
+export type ExpenseFilterOptions = {
+  searchQuery?: string;
+  categoryId?: string;
+  paymentMethod?: string;
+  monthKey?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  sortBy?: ExpenseSortBy;
+};
+
+export type GroupedExpensesByDate = {
+  date: string;
+  label: string;
+  totalMinor: number;
+  items: ExpenseEntry[];
+};
+
+export type BudgetAlertItem = {
+  id: string;
+  categoryId: string | null;
+  label: string;
+  spentMinor: number;
+  limitMinor: number;
+  status: BudgetStatus;
+};
+
 export const DEFAULT_CURRENCY = "INR";
 export const BUDGET_WARNING_PERCENT = 80;
+export const PAYMENT_METHODS = ["UPI", "Card", "Cash", "Bank Transfer", "Other"] as const;
+
+export const SUPPORTED_CURRENCIES = [
+  { code: "INR", label: "Indian Rupee (₹)", locale: "en-IN" },
+  { code: "USD", label: "US Dollar ($)", locale: "en-US" },
+  { code: "EUR", label: "Euro (€)", locale: "en-IE" },
+  { code: "GBP", label: "British Pound (£)", locale: "en-GB" },
+] as const;
+
+export type SupportedCurrencyCode = (typeof SUPPORTED_CURRENCIES)[number]["code"];
+
+export const DEFAULT_CATEGORIES: readonly CategoryEntry[] = [
+  {
+    id: "a1000000-0000-4000-8000-000000000001",
+    user_id: null,
+    name: "Food & Dining",
+    icon_key: "utensils",
+    color_key: "coral",
+    created_at: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "a1000000-0000-4000-8000-000000000002",
+    user_id: null,
+    name: "Transport & Fuel",
+    icon_key: "car",
+    color_key: "teal",
+    created_at: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "a1000000-0000-4000-8000-000000000003",
+    user_id: null,
+    name: "Shopping",
+    icon_key: "shopping-bag",
+    color_key: "blue",
+    created_at: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "a1000000-0000-4000-8000-000000000004",
+    user_id: null,
+    name: "Groceries",
+    icon_key: "basket",
+    color_key: "leaf",
+    created_at: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "a1000000-0000-4000-8000-000000000005",
+    user_id: null,
+    name: "Bills & Utilities",
+    icon_key: "zap",
+    color_key: "amber",
+    created_at: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "a1000000-0000-4000-8000-000000000006",
+    user_id: null,
+    name: "Entertainment",
+    icon_key: "film",
+    color_key: "rose",
+    created_at: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "a1000000-0000-4000-8000-000000000007",
+    user_id: null,
+    name: "Healthcare",
+    icon_key: "heart-pulse",
+    color_key: "mint",
+    created_at: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "a1000000-0000-4000-8000-000000000008",
+    user_id: null,
+    name: "Travel",
+    icon_key: "plane",
+    color_key: "sky",
+    created_at: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "a1000000-0000-4000-8000-000000000009",
+    user_id: null,
+    name: "Education",
+    icon_key: "book-open",
+    color_key: "indigo",
+    created_at: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "a1000000-0000-4000-8000-000000000010",
+    user_id: null,
+    name: "Other Expenses",
+    icon_key: "shapes",
+    color_key: "slate",
+    created_at: "2026-01-01T00:00:00.000Z",
+  },
+];
 
 export function parseAmountToMinorUnits(input: string): number | null {
-  const value = input.trim();
+  const value = input.trim().replace(/,/g, "");
   if (!/^\d+(?:\.\d{0,2})?$/.test(value)) return null;
 
   const [whole = "0", fraction = ""] = value.split(".");
@@ -59,8 +202,16 @@ export function parseAmountToMinorUnits(input: string): number | null {
   return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
 }
 
+export function formatMinorToInput(amountMinor: number): string {
+  const whole = Math.floor(amountMinor / 100);
+  const fraction = amountMinor % 100;
+  return fraction === 0 ? String(whole) : `${whole}.${String(fraction).padStart(2, "0")}`;
+}
+
 export function formatCurrency(amountMinor: number, currency = DEFAULT_CURRENCY): string {
-  return new Intl.NumberFormat("en-IN", {
+  const matched = SUPPORTED_CURRENCIES.find((item) => item.code === currency);
+  const locale = matched?.locale ?? "en-IN";
+  return new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
     maximumFractionDigits: 2,
@@ -74,8 +225,23 @@ export function formatLocalDate(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+export function shiftLocalDate(dateKey: string, deltaDays: number): string {
+  const [yearText = "0", monthText = "1", dayText = "1"] = dateKey.split("-");
+  const date = new Date(Number(yearText), Number(monthText) - 1, Number(dayText), 12);
+  date.setDate(date.getDate() + deltaDays);
+  return formatLocalDate(date);
+}
+
 export function monthKeyFromDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function monthKeyToBudgetDate(monthKey: string): string {
+  return `${monthKey.slice(0, 7)}-01`;
+}
+
+export function budgetDateToMonthKey(budgetMonth: string): string {
+  return budgetMonth.slice(0, 7);
 }
 
 export function monthBounds(monthKey: string): { start: string; end: string } {
@@ -95,11 +261,36 @@ export function previousMonthKey(monthKey: string): string {
   return monthKeyFromDate(previous);
 }
 
+export function nextMonthKey(monthKey: string): string {
+  const [yearText = "0", monthText = "1"] = monthKey.split("-");
+  const next = new Date(Number(yearText), Number(monthText), 1);
+  return monthKeyFromDate(next);
+}
+
 export function monthLabel(monthKey: string): string {
   const [yearText = "0", monthText = "1"] = monthKey.split("-");
   return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(
     new Date(Number(yearText), Number(monthText) - 1, 1, 12),
   );
+}
+
+export function shortMonthLabel(monthKey: string): string {
+  const [yearText = "0", monthText = "1"] = monthKey.split("-");
+  return new Intl.DateTimeFormat("en-IN", { month: "short" }).format(
+    new Date(Number(yearText), Number(monthText) - 1, 1, 12),
+  );
+}
+
+export function friendlyDateLabel(dateKey: string, today: string): string {
+  if (dateKey === today) return "Today";
+  if (dateKey === shiftLocalDate(today, -1)) return "Yesterday";
+  const [yearText = "0", monthText = "1", dayText = "1"] = dateKey.split("-");
+  return new Intl.DateTimeFormat("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(Number(yearText), Number(monthText) - 1, Number(dayText), 12));
 }
 
 export function weekBounds(dateKey: string): { start: string; end: string } {
@@ -179,6 +370,536 @@ export function budgetStatus(spentMinor: number, limitMinor: number): BudgetStat
     percentage,
     progress: Math.min(percentage, 100),
     remainingMinor: Math.max(limitMinor - spentMinor, 0),
-    level: percentage >= 100 ? "exceeded" : percentage >= BUDGET_WARNING_PERCENT ? "approaching" : "normal",
+    level:
+      percentage >= 100
+        ? "exceeded"
+        : percentage >= BUDGET_WARNING_PERCENT
+          ? "approaching"
+          : "normal",
+  };
+}
+
+export function summarizeByCategory(
+  expenses: readonly ExpenseEntry[],
+  categories: readonly CategoryEntry[],
+  monthKey: string,
+): CategoryBreakdownItem[] {
+  const { start, end } = monthBounds(monthKey);
+  const categoryMap = new Map(categories.map((cat) => [cat.id, cat]));
+  const buckets = new Map<
+    string,
+    { categoryId: string | null; amountMinor: number; count: number }
+  >();
+
+  let totalMinor = 0;
+  for (const expense of expenses) {
+    if (expense.deleted_at || expense.spent_on < start || expense.spent_on > end) continue;
+    const key = expense.category_id ?? "__uncategorized__";
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.amountMinor += expense.amount_minor;
+      existing.count += 1;
+    } else {
+      buckets.set(key, {
+        categoryId: expense.category_id,
+        amountMinor: expense.amount_minor,
+        count: 1,
+      });
+    }
+    totalMinor += expense.amount_minor;
+  }
+
+  return Array.from(buckets.values())
+    .map((bucket) => {
+      const category = bucket.categoryId ? (categoryMap.get(bucket.categoryId) ?? null) : null;
+      return {
+        categoryId: bucket.categoryId,
+        category,
+        name: category?.name ?? "Uncategorized",
+        iconKey: category?.icon_key ?? "shapes",
+        colorKey: category?.color_key ?? "slate",
+        amountMinor: bucket.amountMinor,
+        count: bucket.count,
+        percentage: totalMinor > 0 ? (bucket.amountMinor / totalMinor) * 100 : 0,
+      };
+    })
+    .sort((a, b) => b.amountMinor - a.amountMinor);
+}
+
+export function summarizeByPaymentMethod(
+  expenses: readonly ExpenseEntry[],
+  monthKey: string,
+): PaymentMethodBreakdownItem[] {
+  const { start, end } = monthBounds(monthKey);
+  const buckets = new Map<string, { amountMinor: number; count: number }>();
+
+  let totalMinor = 0;
+  for (const expense of expenses) {
+    if (expense.deleted_at || expense.spent_on < start || expense.spent_on > end) continue;
+    const method = expense.payment_method.trim() || "Other";
+    const existing = buckets.get(method);
+    if (existing) {
+      existing.amountMinor += expense.amount_minor;
+      existing.count += 1;
+    } else {
+      buckets.set(method, { amountMinor: expense.amount_minor, count: 1 });
+    }
+    totalMinor += expense.amount_minor;
+  }
+
+  return Array.from(buckets.entries())
+    .map(([method, data]) => ({
+      method,
+      amountMinor: data.amountMinor,
+      count: data.count,
+      percentage: totalMinor > 0 ? (data.amountMinor / totalMinor) * 100 : 0,
+    }))
+    .sort((a, b) => b.amountMinor - a.amountMinor);
+}
+
+export function filterExpenses(
+  expenses: readonly ExpenseEntry[],
+  categories: readonly CategoryEntry[],
+  filters: ExpenseFilterOptions = {},
+): ExpenseEntry[] {
+  const categoryMap = new Map(categories.map((cat) => [cat.id, cat.name.toLowerCase()]));
+  const query = filters.searchQuery?.trim().toLowerCase() ?? "";
+  const monthFilter =
+    filters.monthKey && filters.monthKey !== "all" ? monthBounds(filters.monthKey) : null;
+
+  const filtered = expenses.filter((expense) => {
+    if (expense.deleted_at) return false;
+    if (
+      monthFilter &&
+      (expense.spent_on < monthFilter.start || expense.spent_on > monthFilter.end)
+    ) {
+      return false;
+    }
+    if (filters.dateFrom && expense.spent_on < filters.dateFrom) return false;
+    if (filters.dateTo && expense.spent_on > filters.dateTo) return false;
+
+    if (filters.categoryId && filters.categoryId !== "all") {
+      if (filters.categoryId === "uncategorized") {
+        if (expense.category_id !== null) return false;
+      } else if (expense.category_id !== filters.categoryId) {
+        return false;
+      }
+    }
+
+    if (filters.paymentMethod && filters.paymentMethod !== "all") {
+      if (expense.payment_method !== filters.paymentMethod) return false;
+    }
+
+    if (query) {
+      const categoryName = expense.category_id ? (categoryMap.get(expense.category_id) ?? "") : "";
+      const haystack = `${expense.note} ${expense.payment_method} ${categoryName}`.toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
+
+    return true;
+  });
+
+  const sortBy = filters.sortBy ?? "date_desc";
+  return [...filtered].sort((a, b) => {
+    if (sortBy === "amount_desc") {
+      return b.amount_minor - a.amount_minor || b.spent_on.localeCompare(a.spent_on);
+    }
+    if (sortBy === "amount_asc") {
+      return a.amount_minor - b.amount_minor || b.spent_on.localeCompare(a.spent_on);
+    }
+    if (sortBy === "date_asc") {
+      return a.spent_on.localeCompare(b.spent_on) || a.created_at.localeCompare(b.created_at);
+    }
+    return b.spent_on.localeCompare(a.spent_on) || b.created_at.localeCompare(a.created_at);
+  });
+}
+
+export function groupExpensesByDate(
+  expenses: readonly ExpenseEntry[],
+  today: string,
+): GroupedExpensesByDate[] {
+  const groups = new Map<string, ExpenseEntry[]>();
+  for (const expense of expenses) {
+    if (expense.deleted_at) continue;
+    const list = groups.get(expense.spent_on);
+    if (list) list.push(expense);
+    else groups.set(expense.spent_on, [expense]);
+  }
+
+  return Array.from(groups.entries()).map(([date, items]) => ({
+    date,
+    label: friendlyDateLabel(date, today),
+    totalMinor: items.reduce((sum, item) => sum + item.amount_minor, 0),
+    items,
+  }));
+}
+
+export function evaluateBudgetAlerts(
+  expenses: readonly ExpenseEntry[],
+  categories: readonly CategoryEntry[],
+  budgets: readonly BudgetEntry[],
+  monthKey: string,
+): {
+  overallBudget: BudgetEntry | null;
+  overallStatus: BudgetStatus | null;
+  overallSpentMinor: number;
+  categoryBudgets: Array<{
+    budget: BudgetEntry;
+    category: CategoryEntry | null;
+    spentMinor: number;
+    status: BudgetStatus;
+  }>;
+  alerts: BudgetAlertItem[];
+} {
+  const budgetDate = monthKeyToBudgetDate(monthKey);
+  const { start, end } = monthBounds(monthKey);
+  const monthBudgets = budgets.filter(
+    (b) => budgetDateToMonthKey(b.budget_month) === budgetDateToMonthKey(budgetDate),
+  );
+  const categoryMap = new Map(categories.map((cat) => [cat.id, cat]));
+
+  let overallSpentMinor = 0;
+  const spentByCategory = new Map<string, number>();
+
+  for (const expense of expenses) {
+    if (expense.deleted_at || expense.spent_on < start || expense.spent_on > end) continue;
+    overallSpentMinor += expense.amount_minor;
+    if (expense.category_id) {
+      spentByCategory.set(
+        expense.category_id,
+        (spentByCategory.get(expense.category_id) ?? 0) + expense.amount_minor,
+      );
+    }
+  }
+
+  const overallBudget = monthBudgets.find((b) => b.category_id === null) ?? null;
+  const overallStatus = overallBudget
+    ? budgetStatus(overallSpentMinor, overallBudget.amount_minor)
+    : null;
+
+  const categoryBudgets = monthBudgets
+    .filter((b) => b.category_id !== null)
+    .map((budget) => {
+      const spentMinor = budget.category_id ? (spentByCategory.get(budget.category_id) ?? 0) : 0;
+      const category = budget.category_id ? (categoryMap.get(budget.category_id) ?? null) : null;
+      return {
+        budget,
+        category,
+        spentMinor,
+        status: budgetStatus(spentMinor, budget.amount_minor),
+      };
+    })
+    .sort((a, b) => b.status.percentage - a.status.percentage);
+
+  const alerts: BudgetAlertItem[] = [];
+  if (overallBudget && overallStatus && overallStatus.level !== "normal") {
+    alerts.push({
+      id: overallBudget.id,
+      categoryId: null,
+      label: "Overall monthly budget",
+      spentMinor: overallSpentMinor,
+      limitMinor: overallBudget.amount_minor,
+      status: overallStatus,
+    });
+  }
+
+  for (const item of categoryBudgets) {
+    if (item.status.level !== "normal") {
+      alerts.push({
+        id: item.budget.id,
+        categoryId: item.budget.category_id,
+        label: item.category?.name ?? "Category budget",
+        spentMinor: item.spentMinor,
+        limitMinor: item.budget.amount_minor,
+        status: item.status,
+      });
+    }
+  }
+
+  alerts.sort((a, b) => b.status.percentage - a.status.percentage);
+
+  return { overallBudget, overallStatus, overallSpentMinor, categoryBudgets, alerts };
+}
+
+const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+
+const backupCategorySchema = z.object({
+  id: z.string().uuid(),
+  user_id: z.string().nullable().optional().default(null),
+  name: z.string().trim().min(1).max(48),
+  icon_key: z.string().trim().min(1).max(40).default("shapes"),
+  color_key: z.string().trim().min(1).max(40).default("mint"),
+  created_at: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString()),
+});
+
+const backupExpenseSchema = z.object({
+  id: z.string().uuid(),
+  amount_minor: z.number().int().positive().max(100_000_000_000),
+  category_id: z.string().uuid().nullable().default(null),
+  spent_on: z.string().regex(isoDateRegex, "Expense date must be YYYY-MM-DD"),
+  payment_method: z.string().trim().min(1).max(48).default("Card"),
+  note: z.string().max(500).default(""),
+  created_at: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString()),
+  updated_at: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString()),
+  deleted_at: z.string().nullable().optional().default(null),
+  user_id: z.string().optional().default("local"),
+});
+
+const backupBudgetSchema = z.object({
+  id: z.string().uuid(),
+  user_id: z.string().optional().default("local"),
+  category_id: z.string().uuid().nullable().default(null),
+  budget_month: z.string().regex(isoDateRegex, "Budget month must be YYYY-MM-DD"),
+  amount_minor: z.number().int().positive().max(100_000_000_000),
+  created_at: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString()),
+  updated_at: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString()),
+});
+
+export const backupPayloadSchema = z.object({
+  app: z.string().optional(),
+  version: z.literal(1),
+  exported_at: z.string(),
+  categories: z.array(backupCategorySchema),
+  expenses: z.array(backupExpenseSchema),
+  budgets: z.array(backupBudgetSchema),
+});
+
+export type BackupPayload = z.infer<typeof backupPayloadSchema>;
+
+export function buildBackupPayload(data: {
+  categories: readonly CategoryEntry[];
+  expenses: readonly ExpenseEntry[];
+  budgets: readonly BudgetEntry[];
+}): BackupPayload {
+  return {
+    app: APP_NAME,
+    version: 1,
+    exported_at: new Date().toISOString(),
+    categories: data.categories.filter((cat) => cat.user_id !== null),
+    expenses: data.expenses.filter((exp) => !exp.deleted_at),
+    budgets: [...data.budgets],
+  };
+}
+
+export function validateAndParseBackup(
+  rawText: string,
+): { ok: true; data: BackupPayload } | { ok: false; error: string } {
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawText);
+  } catch {
+    return { ok: false, error: "Invalid JSON file. Choose an Expenses Tracker backup (.json)." };
+  }
+
+  const result = backupPayloadSchema.safeParse(parsedJson);
+  if (!result.success) {
+    const firstIssue = result.error.issues[0];
+    const location = firstIssue?.path.length ? `${firstIssue.path.join(".")}: ` : "";
+    return {
+      ok: false,
+      error: `Backup validation failed (${location}${firstIssue?.message ?? "invalid format"}).`,
+    };
+  }
+
+  return { ok: true, data: result.data };
+}
+
+function escapeCsvField(value: string): string {
+  if (/[",\n\r]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+export function expensesToCsv(
+  expenses: readonly ExpenseEntry[],
+  categories: readonly CategoryEntry[],
+): string {
+  const categoryMap = new Map(categories.map((cat) => [cat.id, cat.name]));
+  const header = ["Date", "Category", "Payment Method", "Amount", "Note"];
+  const rows = expenses
+    .filter((exp) => !exp.deleted_at)
+    .map((exp) => [
+      exp.spent_on,
+      exp.category_id ? (categoryMap.get(exp.category_id) ?? "Uncategorized") : "Uncategorized",
+      exp.payment_method,
+      (exp.amount_minor / 100).toFixed(2),
+      exp.note,
+    ]);
+
+  return [header, ...rows].map((row) => row.map(escapeCsvField).join(",")).join("\n");
+}
+
+function parseCsvRows(rawText: string): string[][] {
+  const text = rawText.replace(/^\uFEFF/, "");
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\r") {
+      if (text[i + 1] === "\n") i += 1;
+      row.push(field);
+      if (row.some((cell) => cell.trim() !== "")) rows.push(row);
+      row = [];
+      field = "";
+    } else if (ch === "\n") {
+      row.push(field);
+      if (row.some((cell) => cell.trim() !== "")) rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += ch;
+    }
+  }
+
+  row.push(field);
+  if (row.some((cell) => cell.trim() !== "")) rows.push(row);
+  return rows;
+}
+
+export function validateAndParseCsvImport(
+  rawText: string,
+  existingCategories: readonly CategoryEntry[],
+  createId: () => string,
+): { ok: true; data: BackupPayload } | { ok: false; error: string } {
+  const rows = parseCsvRows(rawText);
+  if (rows.length < 2) {
+    return {
+      ok: false,
+      error: "CSV file must contain a header row and at least one expense row.",
+    };
+  }
+
+  const headers = rows[0]!.map((h) => h.trim().toLowerCase());
+  const dateIdx = headers.findIndex((h) => h === "date" || h === "spent_on" || h === "spent on");
+  const amountIdx = headers.findIndex((h) => h === "amount" || h === "amount_minor");
+  const categoryIdx = headers.findIndex((h) => h === "category");
+  const paymentIdx = headers.findIndex(
+    (h) => h === "payment method" || h === "payment_method" || h === "method",
+  );
+  const noteIdx = headers.findIndex((h) => h === "note" || h === "description" || h === "details");
+
+  if (dateIdx === -1 || amountIdx === -1) {
+    return {
+      ok: false,
+      error: 'CSV header must include at least "Date" and "Amount" columns.',
+    };
+  }
+
+  const categoryByName = new Map<string, CategoryEntry>();
+  for (const cat of existingCategories) {
+    categoryByName.set(cat.name.trim().toLowerCase(), cat);
+  }
+
+  const newCategories: CategoryEntry[] = [];
+  const expenses: ExpenseEntry[] = [];
+  const now = new Date().toISOString();
+
+  for (let rowIndex = 1; rowIndex < rows.length; rowIndex += 1) {
+    const cells = rows[rowIndex]!;
+    const rawDate = (cells[dateIdx] ?? "").trim();
+    if (!isoDateRegex.test(rawDate)) {
+      return {
+        ok: false,
+        error: `Row ${rowIndex + 1}: invalid date "${rawDate}". Expected YYYY-MM-DD.`,
+      };
+    }
+
+    const rawAmount = (cells[amountIdx] ?? "").trim().replace(/[₹$€£\s]/g, "");
+    const amountMinor = parseAmountToMinorUnits(rawAmount);
+    if (!amountMinor) {
+      return {
+        ok: false,
+        error: `Row ${rowIndex + 1}: invalid amount "${cells[amountIdx] ?? ""}".`,
+      };
+    }
+
+    const rawCategory = categoryIdx >= 0 ? (cells[categoryIdx] ?? "").trim() : "";
+    let categoryId: string | null = null;
+    if (rawCategory && rawCategory.toLowerCase() !== "uncategorized") {
+      const normalized = rawCategory.toLowerCase();
+      let matched = categoryByName.get(normalized);
+      if (!matched) {
+        matched = {
+          id: createId(),
+          user_id: "local",
+          name: rawCategory.slice(0, 48),
+          icon_key: "tag",
+          color_key: "teal",
+          created_at: now,
+        };
+        categoryByName.set(normalized, matched);
+        newCategories.push(matched);
+      }
+      categoryId = matched.id;
+    }
+
+    const paymentMethod =
+      paymentIdx >= 0 && (cells[paymentIdx] ?? "").trim()
+        ? (cells[paymentIdx] ?? "").trim().slice(0, 48)
+        : "Card";
+    const note = noteIdx >= 0 ? (cells[noteIdx] ?? "").trim().slice(0, 500) : "";
+
+    expenses.push({
+      id: createId(),
+      user_id: "local",
+      amount_minor: amountMinor,
+      category_id: categoryId,
+      spent_on: rawDate,
+      payment_method: paymentMethod,
+      note,
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+    });
+  }
+
+  return {
+    ok: true,
+    data: {
+      app: APP_NAME,
+      version: 1,
+      exported_at: now,
+      categories: newCategories,
+      expenses,
+      budgets: [],
+    },
   };
 }

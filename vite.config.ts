@@ -14,5 +14,11 @@ export default defineConfig({
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
+    // Pre-render the standalone app shell to static HTML so .output/public can be served
+    // directly from any static host or CDN without requiring a running backend server.
+    prerender: {
+      enabled: true,
+      crawlLinks: false,
+    },
   },
 });
