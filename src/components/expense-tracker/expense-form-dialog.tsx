@@ -153,7 +153,7 @@ export function ExpenseFormDialog({
       className="space-y-4 px-1 pb-2"
     >
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Label htmlFor="expense-amount-input">Amount</Label>
           <div className="flex gap-1.5">
             {[50, 100, 500].map((preset) => (
@@ -161,7 +161,7 @@ export function ExpenseFormDialog({
                 key={preset}
                 type="button"
                 onClick={() => handleQuickAddAmount(preset)}
-                className="rounded-full border bg-muted/60 px-2.5 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                className="min-h-8 rounded-full border bg-muted/60 px-3 py-1 text-xs font-medium text-muted-foreground transition-colors active:scale-95 hover:bg-accent hover:text-accent-foreground"
               >
                 +{preset}
               </button>
@@ -172,7 +172,8 @@ export function ExpenseFormDialog({
           id="expense-amount-input"
           type="text"
           inputMode="decimal"
-          autoFocus
+          enterKeyHint="next"
+          autoFocus={!isMobile}
           placeholder="0.00"
           value={amountInput}
           onChange={(e) => {
@@ -189,7 +190,7 @@ export function ExpenseFormDialog({
           <button
             type="button"
             onClick={() => setAddingCategory((prev) => !prev)}
-            className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-primary hover:bg-primary/10"
           >
             <Plus className="h-3.5 w-3.5" />
             {addingCategory ? "Cancel" : "New category"}
@@ -197,7 +198,7 @@ export function ExpenseFormDialog({
         </div>
 
         {addingCategory && (
-          <div className="space-y-2.5 rounded-xl border bg-muted/40 p-3">
+          <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
             <div className="flex gap-2">
               <Input
                 placeholder="Category name (e.g. Subscriptions)"
@@ -207,14 +208,14 @@ export function ExpenseFormDialog({
               />
               <Button
                 type="button"
-                size="sm"
+                className="h-10 shrink-0 px-4 md:h-9"
                 onClick={handleCreateInlineCategory}
                 disabled={!newCategoryName.trim()}
               >
                 Add
               </Button>
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {Object.entries(CATEGORY_ICON_MAP)
                 .slice(0, 10)
                 .map(([key, item]) => {
@@ -225,7 +226,7 @@ export function ExpenseFormDialog({
                       type="button"
                       onClick={() => setNewCategoryIcon(key)}
                       className={cn(
-                        "flex h-8 w-8 items-center justify-center rounded-lg border transition-colors",
+                        "flex h-10 w-10 items-center justify-center rounded-xl border transition-colors md:h-8 md:w-8",
                         newCategoryIcon === key
                           ? "border-primary bg-primary/15 text-primary"
                           : "bg-background text-muted-foreground hover:text-foreground",
@@ -237,14 +238,14 @@ export function ExpenseFormDialog({
                   );
                 })}
             </div>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {Object.entries(CATEGORY_COLOR_MAP).map(([key, color]) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => setNewCategoryColor(key)}
                   className={cn(
-                    "h-6 w-6 rounded-full border-2 transition-transform",
+                    "h-7 w-7 rounded-full border-2 transition-transform",
                     color.barClass,
                     newCategoryColor === key
                       ? "scale-110 border-foreground"
@@ -257,7 +258,7 @@ export function ExpenseFormDialog({
           </div>
         )}
 
-        <div className="grid max-h-40 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3">
+        <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-3">
           {categories.map((cat) => {
             const active = categoryId === cat.id;
             return (
@@ -266,7 +267,7 @@ export function ExpenseFormDialog({
                 type="button"
                 onClick={() => setCategoryId(cat.id)}
                 className={cn(
-                  "flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition-all",
+                  "flex min-h-11 items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition-all active:scale-[0.98]",
                   active
                     ? "border-primary bg-primary/10 text-foreground shadow-xs"
                     : "bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground",
@@ -282,14 +283,14 @@ export function ExpenseFormDialog({
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <Label htmlFor="expense-date-input">Date</Label>
             <div className="flex gap-1.5">
               <button
                 type="button"
                 onClick={() => setSpentOn(today)}
                 className={cn(
-                  "rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors",
+                  "min-h-7 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors",
                   spentOn === today
                     ? "bg-primary text-primary-foreground"
                     : "bg-muted text-muted-foreground hover:text-foreground",
@@ -301,7 +302,7 @@ export function ExpenseFormDialog({
                 type="button"
                 onClick={() => setSpentOn(yesterday)}
                 className={cn(
-                  "rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors",
+                  "min-h-7 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors",
                   spentOn === yesterday
                     ? "bg-primary text-primary-foreground"
                     : "bg-muted text-muted-foreground hover:text-foreground",
@@ -324,6 +325,8 @@ export function ExpenseFormDialog({
           <Input
             id="expense-note-input"
             type="text"
+            enterKeyHint="done"
+            autoCapitalize="sentences"
             placeholder="Coffee, metro, groceries..."
             maxLength={240}
             value={note}
@@ -334,7 +337,7 @@ export function ExpenseFormDialog({
 
       <div className="space-y-1.5">
         <Label>Payment method</Label>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {PAYMENT_METHODS.map((method) => {
             const active = paymentMethod === method;
             return (
@@ -343,7 +346,7 @@ export function ExpenseFormDialog({
                 type="button"
                 onClick={() => setPaymentMethod(method)}
                 className={cn(
-                  "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                  "min-h-9 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors active:scale-95",
                   active
                     ? "border-primary bg-primary text-primary-foreground"
                     : "bg-card text-muted-foreground hover:bg-muted/70 hover:text-foreground",
@@ -362,36 +365,43 @@ export function ExpenseFormDialog({
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+      <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
         {editingExpense && onDelete ? (
           <Button
             type="button"
             variant="ghost"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="h-11 text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-9"
             onClick={() => {
               onDelete(editingExpense);
               onOpenChange(false);
             }}
           >
             <Trash2 className="mr-1.5 h-4 w-4" />
-            Delete
+            Delete expense
           </Button>
         ) : (
           <Button
             type="button"
             variant="outline"
             onClick={() => submitForm(true)}
-            className="text-xs"
+            className="h-11 text-xs sm:h-9"
           >
             Save & add another
           </Button>
         )}
 
-        <div className="ml-auto flex gap-2">
-          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+        <div className="flex gap-2 sm:ml-auto">
+          <Button
+            type="button"
+            variant="ghost"
+            className="h-11 flex-1 sm:h-9 sm:flex-none"
+            onClick={() => onOpenChange(false)}
+          >
             Cancel
           </Button>
-          <Button type="submit">{editingExpense ? "Update expense" : "Save expense"}</Button>
+          <Button type="submit" className="h-11 flex-1 sm:h-9 sm:flex-none">
+            {editingExpense ? "Update" : "Save expense"}
+          </Button>
         </div>
       </div>
     </form>
@@ -400,16 +410,16 @@ export function ExpenseFormDialog({
   if (isMobile) {
     return (
       <Drawer open={open} onOpenChange={onOpenChange}>
-        <DrawerContent className="max-h-[92vh] px-4 pb-6">
+        <DrawerContent className="max-h-[90dvh] px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <DrawerHeader className="px-1 text-left">
             <DrawerTitle>{editingExpense ? "Edit Expense" : "Add Expense"}</DrawerTitle>
             <DrawerDescription>
               {editingExpense
                 ? "Update amount, category, date, or note."
-                : "Record a spend in seconds — works online or offline."}
+                : "Record a spend in seconds — saved privately on your device."}
             </DrawerDescription>
           </DrawerHeader>
-          <div className="overflow-y-auto">{formBody}</div>
+          <div className="overflow-y-auto overscroll-contain">{formBody}</div>
         </DrawerContent>
       </Drawer>
     );
@@ -417,13 +427,13 @@ export function ExpenseFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{editingExpense ? "Edit Expense" : "Add Expense"}</DialogTitle>
           <DialogDescription>
             {editingExpense
               ? "Update amount, category, date, or note."
-              : "Record a spend in seconds — works online or offline."}
+              : "Record a spend in seconds — saved privately on your device."}
           </DialogDescription>
         </DialogHeader>
         {formBody}

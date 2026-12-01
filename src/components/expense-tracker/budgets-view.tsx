@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,7 +40,7 @@ type BudgetsViewProps = {
   onDeleteCategory: (category: CategoryEntry) => void;
 };
 
-export function BudgetsView({
+export const BudgetsView = memo(function BudgetsView({
   expenses,
   categories,
   budgets,
@@ -117,7 +117,7 @@ export function BudgetsView({
   const customCategories = categories.filter((c) => c.user_id !== null);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5 sm:space-y-4">
       {budgetError && (
         <p className="rounded-xl bg-destructive/10 px-4 py-2.5 text-xs font-medium text-destructive">
           {budgetError}
@@ -126,7 +126,7 @@ export function BudgetsView({
 
       {/* Overall monthly budget */}
       <Card>
-        <CardHeader className="pb-3">
+        <CardHeader className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle className="text-base">
@@ -141,6 +141,7 @@ export function BudgetsView({
                 <Button
                   type="button"
                   size="sm"
+                  className="h-9 sm:h-8"
                   variant="outline"
                   onClick={() => {
                     setOverallInput(formatMinorToInput(budgetSummary.overallBudget!.amount_minor));
@@ -153,7 +154,7 @@ export function BudgetsView({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="text-destructive hover:text-destructive"
+                  className="h-9 text-destructive hover:text-destructive sm:h-8"
                   onClick={() => onDeleteBudget(budgetSummary.overallBudget!)}
                 >
                   Clear
@@ -162,11 +163,11 @@ export function BudgetsView({
             )}
           </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-4 pb-4 sm:px-6 sm:pb-6">
           {budgetSummary.overallBudget && budgetSummary.overallStatus && !editingOverall ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <span className="text-2xl font-bold tabular-nums">
+                <span className="text-xl font-bold tabular-nums sm:text-2xl">
                   {formatCurrency(budgetSummary.overallSpentMinor, currency)}{" "}
                   <span className="text-sm font-normal text-muted-foreground">
                     of {formatCurrency(budgetSummary.overallBudget.amount_minor, currency)}
@@ -213,24 +214,37 @@ export function BudgetsView({
               </p>
             </div>
           ) : (
-            <form onSubmit={handleSaveOverall} className="flex flex-wrap items-end gap-2">
-              <div className="min-w-[180px] flex-1 space-y-1.5">
+            <form
+              onSubmit={handleSaveOverall}
+              className="flex flex-col gap-2.5 sm:flex-row sm:items-end"
+            >
+              <div className="min-w-0 flex-1 space-y-1.5">
                 <Label htmlFor="overall-budget-input">Monthly limit</Label>
                 <Input
                   id="overall-budget-input"
                   type="text"
                   inputMode="decimal"
+                  enterKeyHint="done"
                   placeholder="e.g. 25000"
                   value={overallInput}
                   onChange={(e) => setOverallInput(e.target.value)}
                 />
               </div>
-              <Button type="submit">Save overall budget</Button>
-              {editingOverall && (
-                <Button type="button" variant="ghost" onClick={() => setEditingOverall(false)}>
-                  Cancel
+              <div className="flex gap-2">
+                <Button type="submit" className="h-10 flex-1 sm:h-9 sm:flex-none">
+                  Save overall budget
                 </Button>
-              )}
+                {editingOverall && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-10 sm:h-9"
+                    onClick={() => setEditingOverall(false)}
+                  >
+                    Cancel
+                  </Button>
+                )}
+              </div>
             </form>
           )}
         </CardContent>
@@ -238,16 +252,16 @@ export function BudgetsView({
 
       {/* Per-category budgets */}
       <Card>
-        <CardHeader className="pb-3">
+        <CardHeader className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
           <CardTitle className="text-base">Category Budgets · {monthLabel(monthKey)}</CardTitle>
           <CardDescription>
             Set limits for specific categories to catch overspending early.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 px-4 pb-4 sm:px-6 sm:pb-6">
           <form
             onSubmit={handleSaveCategoryBudget}
-            className="grid grid-cols-1 gap-2 rounded-xl border bg-muted/30 p-3 sm:grid-cols-[1fr_160px_auto]"
+            className="grid grid-cols-1 gap-2.5 rounded-xl border bg-muted/30 p-3 sm:grid-cols-[1fr_160px_auto]"
           >
             <Select value={selectedCategoryId} onValueChange={setSelectedCategoryId}>
               <SelectTrigger>
@@ -264,11 +278,12 @@ export function BudgetsView({
             <Input
               type="text"
               inputMode="decimal"
+              enterKeyHint="done"
               placeholder="Limit amount"
               value={categoryBudgetInput}
               onChange={(e) => setCategoryBudgetInput(e.target.value)}
             />
-            <Button type="submit">
+            <Button type="submit" className="h-10 w-full sm:h-9 sm:w-auto">
               <Plus className="mr-1.5 h-4 w-4" />
               Set Limit
             </Button>
@@ -282,7 +297,7 @@ export function BudgetsView({
             <div className="space-y-3">
               {budgetSummary.categoryBudgets.map(({ budget, category, spentMinor, status }) => (
                 <div key={budget.id} className="space-y-2 rounded-xl border p-3.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <CategoryIconBadge
                         iconKey={category?.icon_key ?? "shapes"}
@@ -293,7 +308,7 @@ export function BudgetsView({
                         <p className="truncate text-sm font-medium">
                           {category?.name ?? "Category"}
                         </p>
-                        <p className="text-xs text-muted-foreground tabular-nums">
+                        <p className="truncate text-xs text-muted-foreground tabular-nums">
                           {formatCurrency(spentMinor, currency)} /{" "}
                           {formatCurrency(budget.amount_minor, currency)} (
                           {Math.round(status.percentage)}%)
@@ -301,7 +316,7 @@ export function BudgetsView({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex shrink-0 items-center gap-1">
                       <span
                         className={cn(
                           "rounded-full px-2 py-0.5 text-[11px] font-medium",
@@ -322,24 +337,24 @@ export function BudgetsView({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                        className="h-9 w-9 text-muted-foreground hover:text-foreground"
                         onClick={() => {
                           if (budget.category_id) setSelectedCategoryId(budget.category_id);
                           setCategoryBudgetInput(formatMinorToInput(budget.amount_minor));
                         }}
                         aria-label="Edit category budget"
                       >
-                        <Pencil className="h-3.5 w-3.5" />
+                        <Pencil className="h-4 w-4" />
                       </Button>
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                        className="h-9 w-9 text-muted-foreground hover:text-destructive"
                         onClick={() => onDeleteBudget(budget)}
                         aria-label="Delete category budget"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
                   </div>
@@ -365,43 +380,51 @@ export function BudgetsView({
 
       {/* Custom Categories Manager */}
       <Card>
-        <CardHeader className="pb-3">
+        <CardHeader className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
           <CardTitle className="text-base">Custom Categories</CardTitle>
           <CardDescription>
             Standard categories are built in. Add your own categories for recurring needs.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 px-4 pb-4 sm:px-6 sm:pb-6">
           <form
             onSubmit={handleSubmitCategory}
             className="space-y-3 rounded-xl border bg-muted/30 p-3"
           >
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <Input
                 placeholder="Category name (e.g. Subscriptions, Rent)"
                 maxLength={48}
+                enterKeyHint="done"
                 value={categoryName}
                 onChange={(e) => setCategoryName(e.target.value)}
-                className="min-w-[200px] flex-1"
+                className="min-w-0 flex-1"
               />
-              <Button type="submit" disabled={!categoryName.trim()}>
-                {editingCategory ? "Update category" : "Add category"}
-              </Button>
-              {editingCategory && (
+              <div className="flex gap-2">
                 <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => {
-                    setEditingCategory(null);
-                    setCategoryName("");
-                  }}
+                  type="submit"
+                  className="h-10 flex-1 sm:h-9 sm:flex-none"
+                  disabled={!categoryName.trim()}
                 >
-                  Cancel
+                  {editingCategory ? "Update category" : "Add category"}
                 </Button>
-              )}
+                {editingCategory && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-10 sm:h-9"
+                    onClick={() => {
+                      setEditingCategory(null);
+                      setCategoryName("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {Object.entries(CATEGORY_ICON_MAP).map(([key, item]) => {
                 const Icon = item.icon;
                 return (
@@ -410,7 +433,7 @@ export function BudgetsView({
                     type="button"
                     onClick={() => setCategoryIcon(key)}
                     className={cn(
-                      "flex h-8 w-8 items-center justify-center rounded-lg border transition-colors",
+                      "flex h-10 w-10 items-center justify-center rounded-xl border transition-colors md:h-8 md:w-8",
                       categoryIcon === key
                         ? "border-primary bg-primary/15 text-primary"
                         : "bg-background text-muted-foreground hover:text-foreground",
@@ -423,14 +446,14 @@ export function BudgetsView({
               })}
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {Object.entries(CATEGORY_COLOR_MAP).map(([key, color]) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => setCategoryColor(key)}
                   className={cn(
-                    "h-6 w-6 rounded-full border-2 transition-transform",
+                    "h-7 w-7 rounded-full border-2 transition-transform",
                     color.barClass,
                     categoryColor === key
                       ? "scale-110 border-foreground"
@@ -462,7 +485,7 @@ export function BudgetsView({
                       type="button"
                       size="icon"
                       variant="ghost"
-                      className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                      className="h-9 w-9 text-muted-foreground hover:text-foreground"
                       onClick={() => {
                         setEditingCategory(cat);
                         setCategoryName(cat.name);
@@ -471,17 +494,17 @@ export function BudgetsView({
                       }}
                       aria-label={`Edit ${cat.name}`}
                     >
-                      <Pencil className="h-3.5 w-3.5" />
+                      <Pencil className="h-4 w-4" />
                     </Button>
                     <Button
                       type="button"
                       size="icon"
                       variant="ghost"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                      className="h-9 w-9 text-muted-foreground hover:text-destructive"
                       onClick={() => onDeleteCategory(cat)}
                       aria-label={`Delete ${cat.name}`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
                 </div>
@@ -492,4 +515,4 @@ export function BudgetsView({
       </Card>
     </div>
   );
-}
+});

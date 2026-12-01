@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,12 @@ const yearlyChartConfig: ChartConfig = {
   },
 };
 
-export function InsightsView({ expenses, categories, monthKey, currency }: InsightsViewProps) {
+export const InsightsView = memo(function InsightsView({
+  expenses,
+  categories,
+  monthKey,
+  currency,
+}: InsightsViewProps) {
   const [selectedYear, setSelectedYear] = useState(() => Number(monthKey.slice(0, 4)));
 
   const { start, end } = monthBounds(monthKey);
@@ -84,18 +89,25 @@ export function InsightsView({ expenses, categories, monthKey, currency }: Insig
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5 sm:space-y-4">
       {/* Daily trend for selected month */}
       <Card>
-        <CardHeader className="pb-2">
+        <CardHeader className="px-4 pt-4 pb-2 sm:px-6 sm:pt-5">
           <CardTitle className="text-base">Daily Spending · {monthLabel(monthKey)}</CardTitle>
         </CardHeader>
-        <CardContent>
-          <ChartContainer config={dailyChartConfig} className="h-56 w-full">
-            <BarChart data={dailyData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+        <CardContent className="px-2 pb-4 sm:px-6 sm:pb-6">
+          <ChartContainer config={dailyChartConfig} className="h-48 w-full sm:h-56">
+            <BarChart data={dailyData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
               <CartesianGrid vertical={false} strokeDasharray="3 3" />
-              <XAxis dataKey="day" tickLine={false} axisLine={false} fontSize={11} interval={2} />
-              <YAxis tickLine={false} axisLine={false} fontSize={11} width={48} />
+              <XAxis
+                dataKey="day"
+                tickLine={false}
+                axisLine={false}
+                fontSize={10}
+                minTickGap={14}
+                interval="preserveStartEnd"
+              />
+              <YAxis tickLine={false} axisLine={false} fontSize={10} width={44} />
               <ChartTooltip
                 content={
                   <ChartTooltipContent
@@ -125,14 +137,14 @@ export function InsightsView({ expenses, categories, monthKey, currency }: Insig
 
       {/* Yearly comparison */}
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
+        <CardHeader className="flex flex-row items-center justify-between px-4 pt-4 pb-2 sm:px-6 sm:pt-5">
           <CardTitle className="text-base">Monthly & Yearly Comparison</CardTitle>
           <div className="flex items-center gap-1">
             <Button
               type="button"
               variant="outline"
               size="icon"
-              className="h-7 w-7"
+              className="h-9 w-9 sm:h-8 sm:w-8"
               onClick={() => setSelectedYear((y) => y - 1)}
               aria-label="Previous year"
             >
@@ -145,7 +157,7 @@ export function InsightsView({ expenses, categories, monthKey, currency }: Insig
               type="button"
               variant="outline"
               size="icon"
-              className="h-7 w-7"
+              className="h-9 w-9 sm:h-8 sm:w-8"
               onClick={() => setSelectedYear((y) => y + 1)}
               aria-label="Next year"
             >
@@ -153,33 +165,39 @@ export function InsightsView({ expenses, categories, monthKey, currency }: Insig
             </Button>
           </div>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-xl border bg-muted/30 p-3">
+        <CardContent className="space-y-4 px-3 pb-4 sm:px-6 sm:pb-6">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="col-span-2 min-w-0 rounded-xl border bg-muted/30 p-3 sm:col-span-1">
               <p className="text-[11px] text-muted-foreground">{selectedYear} Total</p>
-              <p className="mt-0.5 text-sm font-bold tabular-nums sm:text-base">
+              <p className="mt-0.5 truncate text-sm font-bold tabular-nums sm:text-base">
                 {formatCurrency(yearTotalMinor, currency)}
               </p>
             </div>
-            <div className="rounded-xl border bg-muted/30 p-3">
+            <div className="min-w-0 rounded-xl border bg-muted/30 p-3">
               <p className="text-[11px] text-muted-foreground">Active Month Avg</p>
-              <p className="mt-0.5 text-sm font-bold tabular-nums sm:text-base">
+              <p className="mt-0.5 truncate text-sm font-bold tabular-nums sm:text-base">
                 {formatCurrency(monthlyAvgMinor, currency)}
               </p>
             </div>
-            <div className="rounded-xl border bg-muted/30 p-3">
+            <div className="min-w-0 rounded-xl border bg-muted/30 p-3">
               <p className="text-[11px] text-muted-foreground">Peak Month</p>
-              <p className="mt-0.5 text-sm font-bold tabular-nums sm:text-base">
+              <p className="mt-0.5 truncate text-sm font-bold tabular-nums sm:text-base">
                 {peakMonth.amountMinor > 0 ? shortMonthLabel(peakMonth.month) : "—"}
               </p>
             </div>
           </div>
 
-          <ChartContainer config={yearlyChartConfig} className="h-56 w-full">
-            <BarChart data={yearlyData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+          <ChartContainer config={yearlyChartConfig} className="h-48 w-full sm:h-56">
+            <BarChart data={yearlyData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
               <CartesianGrid vertical={false} strokeDasharray="3 3" />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} />
-              <YAxis tickLine={false} axisLine={false} fontSize={11} width={48} />
+              <XAxis
+                dataKey="label"
+                tickLine={false}
+                axisLine={false}
+                fontSize={10}
+                minTickGap={6}
+              />
+              <YAxis tickLine={false} axisLine={false} fontSize={10} width={44} />
               <ChartTooltip
                 content={
                   <ChartTooltipContent
@@ -212,19 +230,22 @@ export function InsightsView({ expenses, categories, monthKey, currency }: Insig
       </Card>
 
       {/* Category & Payment breakdowns */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3.5 sm:gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader className="pb-2">
+          <CardHeader className="px-4 pt-4 pb-2 sm:px-6 sm:pt-5">
             <CardTitle className="text-base">Category Share · {monthLabel(monthKey)}</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-4 pb-4 sm:px-6 sm:pb-6">
             {categoryBreakdown.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
                 No expenses recorded in {monthLabel(monthKey)}.
               </p>
             ) : (
               <div className="space-y-4">
-                <ChartContainer config={pieConfig} className="mx-auto h-48 w-full max-w-[260px]">
+                <ChartContainer
+                  config={pieConfig}
+                  className="mx-auto h-44 w-full max-w-[240px] sm:h-48 sm:max-w-[260px]"
+                >
                   <PieChart>
                     <ChartTooltip
                       content={
@@ -253,8 +274,8 @@ export function InsightsView({ expenses, categories, monthKey, currency }: Insig
                       }))}
                       dataKey="value"
                       nameKey="name"
-                      innerRadius={48}
-                      outerRadius={78}
+                      innerRadius={44}
+                      outerRadius={74}
                       paddingAngle={2}
                     >
                       {categoryBreakdown.map((item) => (
@@ -294,10 +315,10 @@ export function InsightsView({ expenses, categories, monthKey, currency }: Insig
         </Card>
 
         <Card>
-          <CardHeader className="pb-2">
+          <CardHeader className="px-4 pt-4 pb-2 sm:px-6 sm:pt-5">
             <CardTitle className="text-base">Payment Methods · {monthLabel(monthKey)}</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-4 pb-4 sm:px-6 sm:pb-6">
             {paymentBreakdown.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
                 No payment data for {monthLabel(monthKey)}.
@@ -306,14 +327,14 @@ export function InsightsView({ expenses, categories, monthKey, currency }: Insig
               <div className="space-y-3.5">
                 {paymentBreakdown.map((item) => (
                   <div key={item.method} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-sm">
-                      <div>
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <div className="min-w-0 truncate">
                         <span className="font-medium">{item.method}</span>
                         <span className="ml-2 text-xs text-muted-foreground">
                           {item.count} {item.count === 1 ? "tx" : "txs"}
                         </span>
                       </div>
-                      <span className="font-semibold tabular-nums">
+                      <span className="shrink-0 font-semibold tabular-nums">
                         {formatCurrency(item.amountMinor, currency)} ({Math.round(item.percentage)}
                         %)
                       </span>
@@ -333,4 +354,4 @@ export function InsightsView({ expenses, categories, monthKey, currency }: Insig
       </div>
     </div>
   );
-}
+});

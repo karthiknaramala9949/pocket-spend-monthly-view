@@ -80,7 +80,7 @@ describe("Expenses Tracker UI views", () => {
       />,
     );
 
-    const searchInput = screen.getByPlaceholderText(/Search note, category, or method/i);
+    const searchInput = screen.getByPlaceholderText(/Search note, category/i);
     fireEvent.change(searchInput, { target: { value: "coffee" } });
 
     expect(screen.getByText("Morning coffee")).toBeInTheDocument();

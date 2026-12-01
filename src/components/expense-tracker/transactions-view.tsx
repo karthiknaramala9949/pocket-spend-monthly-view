@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
+import { memo, useMemo, useState } from "react";
+import { Plus, RotateCcw, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -20,6 +20,7 @@ import {
   type ExpenseEntry,
   type ExpenseSortBy,
 } from "@/lib/expense-domain";
+import { cn } from "@/lib/utils";
 import { CategoryIconBadge } from "./category-meta";
 
 type TransactionsViewProps = {
@@ -33,7 +34,7 @@ type TransactionsViewProps = {
   onDeleteExpense: (expense: ExpenseEntry) => void;
 };
 
-export function TransactionsView({
+export const TransactionsView = memo(function TransactionsView({
   expenses,
   categories,
   monthKey,
@@ -48,6 +49,7 @@ export function TransactionsView({
   const [paymentFilter, setPaymentFilter] = useState("all");
   const [scopePeriod, setScopePeriod] = useState<"month" | "all">("month");
   const [sortBy, setSortBy] = useState<ExpenseSortBy>("date_desc");
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const categoryMap = useMemo(() => new Map(categories.map((cat) => [cat.id, cat])), [categories]);
 
@@ -88,12 +90,13 @@ export function TransactionsView({
     [filtered],
   );
 
+  const activeSelectFiltersCount =
+    (categoryFilter !== "all" ? 1 : 0) +
+    (paymentFilter !== "all" ? 1 : 0) +
+    (sortBy !== "date_desc" ? 1 : 0);
+
   const hasActiveFilters =
-    searchQuery.trim() !== "" ||
-    categoryFilter !== "all" ||
-    paymentFilter !== "all" ||
-    scopePeriod !== "month" ||
-    sortBy !== "date_desc";
+    searchQuery.trim() !== "" || scopePeriod !== "month" || activeSelectFiltersCount > 0;
 
   const resetFilters = () => {
     setSearchQuery("");
@@ -104,41 +107,66 @@ export function TransactionsView({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5 sm:space-y-4">
       <Card>
-        <CardContent className="space-y-3 p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[200px] flex-1">
+        <CardContent className="space-y-3 p-3.5 sm:p-4">
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder="Search note, category, or method..."
+                type="search"
+                enterKeyHint="search"
+                placeholder="Search note, category, method..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-9"
               />
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                size="sm"
-                variant={scopePeriod === "month" ? "default" : "outline"}
-                onClick={() => setScopePeriod("month")}
-              >
-                {monthLabel(monthKey).split(" ")[0]}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={scopePeriod === "all" ? "default" : "outline"}
-                onClick={() => setScopePeriod("all")}
-              >
-                All time
-              </Button>
-            </div>
+            <Button
+              type="button"
+              variant={mobileFiltersOpen || activeSelectFiltersCount > 0 ? "secondary" : "outline"}
+              className="h-10 shrink-0 px-3 sm:hidden"
+              onClick={() => setMobileFiltersOpen((prev) => !prev)}
+              aria-expanded={mobileFiltersOpen}
+              aria-label="Toggle transaction filters"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              {activeSelectFiltersCount > 0 && (
+                <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                  {activeSelectFiltersCount}
+                </span>
+              )}
+            </Button>
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              className="h-9 flex-1 sm:h-8 sm:flex-none"
+              variant={scopePeriod === "month" ? "default" : "outline"}
+              onClick={() => setScopePeriod("month")}
+            >
+              {monthLabel(monthKey).split(" ")[0]}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="h-9 flex-1 sm:h-8 sm:flex-none"
+              variant={scopePeriod === "all" ? "default" : "outline"}
+              onClick={() => setScopePeriod("all")}
+            >
+              All time
+            </Button>
+          </div>
+
+          <div
+            className={cn(
+              "grid grid-cols-1 gap-2 sm:grid sm:grid-cols-3",
+              mobileFiltersOpen ? "grid" : "hidden",
+            )}
+          >
             <Select value={categoryFilter} onValueChange={setCategoryFilter}>
               <SelectTrigger>
                 <SelectValue placeholder="All categories" />
@@ -183,8 +211,8 @@ export function TransactionsView({
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 text-xs text-muted-foreground">
             <span>
-              Showing <strong className="text-foreground">{filtered.length}</strong>{" "}
-              {filtered.length === 1 ? "transaction" : "transactions"} · Total{" "}
+              <strong className="text-foreground">{filtered.length}</strong>{" "}
+              {filtered.length === 1 ? "entry" : "entries"} ·{" "}
               <strong className="text-foreground tabular-nums">
                 {formatCurrency(totalMinor, currency)}
               </strong>
@@ -193,7 +221,7 @@ export function TransactionsView({
               <button
                 type="button"
                 onClick={resetFilters}
-                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                className="inline-flex min-h-7 items-center gap-1 rounded-md px-1.5 font-medium text-primary hover:bg-primary/10"
               >
                 <RotateCcw className="h-3 w-3" />
                 Reset filters
@@ -217,11 +245,11 @@ export function TransactionsView({
                 : "Tap Add Expense to log your first transaction."}
             </p>
             {hasActiveFilters ? (
-              <Button size="sm" variant="outline" onClick={resetFilters}>
+              <Button className="h-10 sm:h-9" variant="outline" onClick={resetFilters}>
                 Reset filters
               </Button>
             ) : (
-              <Button size="sm" onClick={onAddExpense}>
+              <Button className="h-10 sm:h-9" onClick={onAddExpense}>
                 <Plus className="mr-1.5 h-4 w-4" />
                 Add Expense
               </Button>
@@ -232,9 +260,9 @@ export function TransactionsView({
         <div className="space-y-3">
           {grouped.map((group) => (
             <Card key={group.date} className="overflow-hidden">
-              <div className="flex items-center justify-between border-b bg-muted/35 px-4 py-2 text-xs font-semibold">
-                <span>{group.label}</span>
-                <span className="tabular-nums text-muted-foreground">
+              <div className="flex items-center justify-between gap-2 border-b bg-muted/35 px-3.5 py-2 text-xs font-semibold sm:px-4">
+                <span className="truncate">{group.label}</span>
+                <span className="shrink-0 tabular-nums text-muted-foreground">
                   {formatCurrency(group.totalMinor, currency)}
                 </span>
               </div>
@@ -246,23 +274,28 @@ export function TransactionsView({
                   return (
                     <div
                       key={expense.id}
-                      className="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-muted/25"
+                      className="flex items-center justify-between gap-2 px-3 py-2.5 transition-colors active:bg-muted/50 hover:bg-muted/25 sm:px-4"
                     >
                       <button
                         type="button"
                         onClick={() => onEditExpense(expense)}
-                        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 text-left sm:gap-3"
                       >
                         <CategoryIconBadge
                           iconKey={category?.icon_key ?? "shapes"}
                           colorKey={category?.color_key ?? "slate"}
                         />
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">
-                            {expense.note || category?.name || "Uncategorized"}
-                          </p>
+                          <div className="flex items-baseline justify-between gap-2">
+                            <p className="truncate text-sm font-medium">
+                              {expense.note || category?.name || "Uncategorized"}
+                            </p>
+                            <span className="shrink-0 text-sm font-semibold tabular-nums">
+                              {formatCurrency(expense.amount_minor, currency)}
+                            </span>
+                          </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                            <span>{category?.name ?? "Uncategorized"}</span>
+                            <span className="truncate">{category?.name ?? "Uncategorized"}</span>
                             <span>·</span>
                             <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium">
                               {expense.payment_method}
@@ -271,31 +304,16 @@ export function TransactionsView({
                         </div>
                       </button>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <span className="mr-1 text-sm font-semibold tabular-nums">
-                          {formatCurrency(expense.amount_minor, currency)}
-                        </span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                          onClick={() => onEditExpense(expense)}
-                          aria-label="Edit expense"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                          onClick={() => onDeleteExpense(expense)}
-                          aria-label="Delete expense"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-10 w-10 shrink-0 text-muted-foreground hover:text-destructive sm:h-9 sm:w-9"
+                        onClick={() => onDeleteExpense(expense)}
+                        aria-label="Delete expense"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
                     </div>
                   );
                 })}
@@ -306,4 +324,4 @@ export function TransactionsView({
       )}
     </div>
   );
-}
+});

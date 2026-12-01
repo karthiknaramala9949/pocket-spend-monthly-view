@@ -1,5 +1,6 @@
-const CACHE_NAME = "expenses-tracker-offline-v3";
+const CACHE_NAME = "expenses-tracker-offline-v4";
 const NAV_TIMEOUT_MS = 1500;
+const BUILT_ASSETS = [];
 const SHELL_URLS = [
   "/",
   "/manifest.webmanifest",
@@ -14,19 +15,21 @@ async function precacheShellAndAssets() {
   const cache = await caches.open(CACHE_NAME);
   await cache.addAll(SHELL_URLS);
 
+  const assetSet = new Set(BUILT_ASSETS);
   try {
     const homeResponse = await fetch("/", { cache: "reload" });
     if (homeResponse.ok) {
       await cache.put("/", homeResponse.clone());
       const html = await homeResponse.text();
       const matches = html.match(/\/assets\/[A-Za-z0-9_.\-/]+/g) || [];
-      const uniqueAssets = Array.from(new Set(matches));
-      if (uniqueAssets.length > 0) {
-        await Promise.allSettled(uniqueAssets.map((assetUrl) => cache.add(assetUrl)));
-      }
+      for (const match of matches) assetSet.add(match);
     }
   } catch {
-    // Ignore if offline during SW update; static shell URLs are already cached.
+    // Ignore if offline during SW update; static shell URLs and BUILT_ASSETS remain cached.
+  }
+
+  if (assetSet.size > 0) {
+    await Promise.allSettled(Array.from(assetSet).map((assetUrl) => cache.add(assetUrl)));
   }
 }
 

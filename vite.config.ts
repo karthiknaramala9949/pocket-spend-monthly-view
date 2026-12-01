@@ -8,8 +8,44 @@
 // hosting already compresses at the edge.
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import type { Plugin } from "vite";
+
+function injectSwPrecacheManifest(): Plugin {
+  return {
+    name: "expenses-tracker-sw-precache",
+    apply: "build",
+    enforce: "post",
+    buildApp: {
+      order: "post",
+      async handler() {
+        const { readdir, readFile, writeFile } = await import("node:fs/promises");
+        const { join } = await import("node:path");
+        const publicDir = join(process.cwd(), ".output", "public");
+        const assetsDir = join(publicDir, "assets");
+        const swPath = join(publicDir, "sw.js");
+        try {
+          const [files, swSource] = await Promise.all([
+            readdir(assetsDir),
+            readFile(swPath, "utf8"),
+          ]);
+          const assetUrls = files
+            .filter((name) => !name.endsWith(".map"))
+            .map((name) => `/assets/${name}`);
+          const nextSw = swSource.replace(
+            "const BUILT_ASSETS = [];",
+            `const BUILT_ASSETS = ${JSON.stringify(assetUrls)};`,
+          );
+          await writeFile(swPath, nextSw, "utf8");
+        } catch {
+          // Ignore if public output is not emitted in this build phase
+        }
+      },
+    },
+  };
+}
 
 export default defineConfig({
+  plugins: [injectSwPrecacheManifest()],
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this

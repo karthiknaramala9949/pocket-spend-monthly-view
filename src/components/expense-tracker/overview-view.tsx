@@ -1,3 +1,4 @@
+import { memo } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -36,7 +37,7 @@ type OverviewViewProps = {
   onNavigateTab: (tab: "overview" | "transactions" | "insights" | "budgets") => void;
 };
 
-export function OverviewView({
+export const OverviewView = memo(function OverviewView({
   expenses,
   categories,
   budgets,
@@ -75,16 +76,16 @@ export function OverviewView({
   const dailyAvgMinor = Math.round(summary.monthTotalMinor / daysElapsed);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5 sm:space-y-4">
       {/* Hero monthly card */}
       <Card className="overflow-hidden border-primary/15 bg-gradient-to-br from-primary/10 via-card to-card shadow-sm">
-        <CardContent className="p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+        <CardContent className="p-4 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
+            <div className="min-w-0 space-y-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-xs">
                 {monthLabel(monthKey)} Spend
               </p>
-              <div className="flex flex-wrap items-baseline gap-3">
+              <div className="flex flex-wrap items-baseline gap-2.5 sm:gap-3">
                 <h2 className="text-3xl font-bold tracking-tight tabular-nums sm:text-4xl">
                   {formatCurrency(summary.monthTotalMinor, currency)}
                 </h2>
@@ -111,8 +112,7 @@ export function OverviewView({
                 <span className="font-semibold text-foreground tabular-nums">
                   {formatCurrency(dailyAvgMinor, currency)}
                 </span>
-                /day across {monthExpenses.length}{" "}
-                {monthExpenses.length === 1 ? "expense" : "expenses"}
+                /day · {monthExpenses.length} {monthExpenses.length === 1 ? "expense" : "expenses"}
               </p>
             </div>
 
@@ -123,7 +123,7 @@ export function OverviewView({
           </div>
 
           {/* Overall Budget strip */}
-          <div className="mt-5 rounded-xl border bg-background/80 p-3.5 backdrop-blur-xs">
+          <div className="mt-4 rounded-xl border bg-background/80 p-3 backdrop-blur-xs sm:mt-5 sm:p-3.5">
             {budgetSummary.overallBudget && budgetSummary.overallStatus ? (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -145,8 +145,7 @@ export function OverviewView({
                         <strong className="text-foreground">
                           {formatCurrency(budgetSummary.overallStatus.remainingMinor, currency)}
                         </strong>{" "}
-                        remaining of{" "}
-                        {formatCurrency(budgetSummary.overallBudget.amount_minor, currency)}
+                        left of {formatCurrency(budgetSummary.overallBudget.amount_minor, currency)}
                       </span>
                     )}
                   </span>
@@ -166,15 +165,18 @@ export function OverviewView({
                 </div>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Wallet className="h-4 w-4 text-primary" />
-                  <span>No overall monthly budget set for {monthLabel(monthKey)}.</span>
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                  <Wallet className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="truncate">
+                    No monthly budget set for {monthLabel(monthKey)}.
+                  </span>
                 </div>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
+                  className="h-9 sm:h-8"
                   onClick={() => onNavigateTab("budgets")}
                 >
                   Set monthly budget
@@ -190,17 +192,17 @@ export function OverviewView({
         <button
           type="button"
           onClick={() => onNavigateTab("budgets")}
-          className="flex w-full items-start justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-left transition-colors hover:bg-amber-500/15"
+          className="flex w-full items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-left transition-colors active:scale-[0.99] hover:bg-amber-500/15"
         >
-          <div className="flex items-start gap-2.5">
+          <div className="flex min-w-0 items-start gap-2.5">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            <div className="space-y-0.5 text-xs">
+            <div className="min-w-0 space-y-0.5 text-xs">
               <p className="font-semibold text-foreground">
                 {budgetSummary.alerts.some((a) => a.status.level === "exceeded")
                   ? "Budget limit exceeded"
                   : "Approaching budget limit (80%+)"}
               </p>
-              <p className="text-muted-foreground">
+              <p className="truncate text-muted-foreground">
                 {budgetSummary.alerts
                   .slice(0, 3)
                   .map((alert) => `${alert.label} (${Math.round(alert.status.percentage)}%)`)
@@ -208,40 +210,42 @@ export function OverviewView({
               </p>
             </div>
           </div>
-          <span className="shrink-0 text-xs font-medium text-primary">Review</span>
+          <span className="shrink-0 text-xs font-semibold text-primary">Review</span>
         </button>
       )}
 
       {/* Quick Summary Cards */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
         <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">Today</p>
-            <p className="mt-1 text-lg font-bold tabular-nums sm:text-xl">
+          <CardContent className="p-3.5 sm:p-4">
+            <p className="text-[11px] font-medium text-muted-foreground sm:text-xs">Today</p>
+            <p className="mt-1 truncate text-base font-bold tabular-nums sm:text-xl">
               {formatCurrency(summary.todayTotalMinor, currency)}
             </p>
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">This Week</p>
-            <p className="mt-1 text-lg font-bold tabular-nums sm:text-xl">
+          <CardContent className="p-3.5 sm:p-4">
+            <p className="text-[11px] font-medium text-muted-foreground sm:text-xs">This Week</p>
+            <p className="mt-1 truncate text-base font-bold tabular-nums sm:text-xl">
               {formatCurrency(summary.weekTotalMinor, currency)}
             </p>
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">Last Month</p>
-            <p className="mt-1 text-lg font-bold tabular-nums sm:text-xl">
+          <CardContent className="p-3.5 sm:p-4">
+            <p className="text-[11px] font-medium text-muted-foreground sm:text-xs">Last Month</p>
+            <p className="mt-1 truncate text-base font-bold tabular-nums sm:text-xl">
               {formatCurrency(summary.previousMonthTotalMinor, currency)}
             </p>
           </CardContent>
         </Card>
         <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">{monthKey.slice(0, 4)} Total</p>
-            <p className="mt-1 text-lg font-bold tabular-nums sm:text-xl">
+          <CardContent className="p-3.5 sm:p-4">
+            <p className="text-[11px] font-medium text-muted-foreground sm:text-xs">
+              {monthKey.slice(0, 4)} Total
+            </p>
+            <p className="mt-1 truncate text-base font-bold tabular-nums sm:text-xl">
               {formatCurrency(summary.yearTotalMinor, currency)}
             </p>
           </CardContent>
@@ -249,22 +253,22 @@ export function OverviewView({
       </div>
 
       {/* Category breakdown + Recent expenses */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3.5 sm:gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
+          <CardHeader className="flex flex-row items-center justify-between px-4 pt-4 pb-2.5 sm:px-6 sm:pt-5 sm:pb-3">
             <CardTitle className="text-base">Highest Categories</CardTitle>
             <button
               type="button"
               onClick={() => onNavigateTab("insights")}
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-primary hover:bg-primary/10"
             >
               Insights
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-4 pb-4 sm:px-6 sm:pb-6">
             {topCategories.length === 0 ? (
-              <div className="py-8 text-center text-sm text-muted-foreground">
+              <div className="py-7 text-center text-sm text-muted-foreground">
                 No expenses recorded for {monthLabel(monthKey)} yet.
               </div>
             ) : (
@@ -307,20 +311,20 @@ export function OverviewView({
         </Card>
 
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
+          <CardHeader className="flex flex-row items-center justify-between px-4 pt-4 pb-2.5 sm:px-6 sm:pt-5 sm:pb-3">
             <CardTitle className="text-base">Recent Expenses</CardTitle>
             <button
               type="button"
               onClick={() => onNavigateTab("transactions")}
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-primary hover:bg-primary/10"
             >
               See all
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </CardHeader>
-          <CardContent>
+          <CardContent className="px-4 pb-4 sm:px-6 sm:pb-6">
             {recentExpenses.length === 0 ? (
-              <div className="flex flex-col items-center justify-center gap-3 py-8 text-center">
+              <div className="flex flex-col items-center justify-center gap-3 py-7 text-center">
                 <CalendarDays className="h-8 w-8 text-muted-foreground/60" />
                 <div className="space-y-1">
                   <p className="text-sm font-medium">Start tracking your daily spends</p>
@@ -328,13 +332,13 @@ export function OverviewView({
                     Add your first expense to see totals, category trends, and budgets.
                   </p>
                 </div>
-                <Button size="sm" onClick={onAddExpense}>
+                <Button className="h-10 sm:h-9" onClick={onAddExpense}>
                   <Plus className="mr-1.5 h-4 w-4" />
                   Add Expense
                 </Button>
               </div>
             ) : (
-              <div className="divide-y">
+              <div className="-mx-2 divide-y">
                 {recentExpenses.map((expense) => {
                   const category = expense.category_id
                     ? (categoryMap.get(expense.category_id) ?? null)
@@ -344,7 +348,7 @@ export function OverviewView({
                       key={expense.id}
                       type="button"
                       onClick={() => onEditExpense(expense)}
-                      className="flex w-full items-center justify-between gap-3 py-2.5 text-left transition-colors hover:bg-muted/40"
+                      className="flex min-h-13 w-full items-center justify-between gap-3 rounded-xl px-2 py-2.5 text-left transition-colors active:bg-muted/70 hover:bg-muted/40"
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <CategoryIconBadge
@@ -375,4 +379,4 @@ export function OverviewView({
       </div>
     </div>
   );
-}
+});

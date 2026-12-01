@@ -16,18 +16,18 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { BudgetsView } from "@/components/expense-tracker/budgets-view";
 import {
   ExpenseFormDialog,
   type ExpenseFormValues,
 } from "@/components/expense-tracker/expense-form-dialog";
-import { InsightsView } from "@/components/expense-tracker/insights-view";
 import { OverviewView } from "@/components/expense-tracker/overview-view";
 import { SettingsBackupDialog } from "@/components/expense-tracker/settings-backup-dialog";
 import { TransactionsView } from "@/components/expense-tracker/transactions-view";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   APP_NAME,
   evaluateBudgetAlerts,
@@ -64,6 +64,12 @@ import {
 import { applyThemePreference, usePwaInstall } from "@/lib/pwa";
 import { cn } from "@/lib/utils";
 
+const InsightsView = lazy(() =>
+  import("@/components/expense-tracker/insights-view").then((m) => ({
+    default: m.InsightsView,
+  })),
+);
+
 type ActiveTab = "overview" | "transactions" | "insights" | "budgets";
 
 export const Route = createFileRoute("/")({
@@ -79,6 +85,15 @@ export const Route = createFileRoute("/")({
   }),
   component: ExpensesTrackerPage,
 });
+
+function InsightsSkeleton() {
+  return (
+    <div className="space-y-4" aria-label="Loading insights">
+      <Skeleton className="h-64 w-full rounded-2xl" />
+      <Skeleton className="h-72 w-full rounded-2xl" />
+    </div>
+  );
+}
 
 function ExpensesTrackerPage() {
   const [hydrated, setHydrated] = useState(false);
@@ -149,11 +164,11 @@ function ExpensesTrackerPage() {
     void savePreferencesInDb(next);
   }, []);
 
-  const toggleQuickTheme = () => {
+  const toggleQuickTheme = useCallback(() => {
     const isCurrentlyDark =
       typeof document !== "undefined" && document.documentElement.classList.contains("dark");
     updatePreferences({ ...data.preferences, theme: isCurrentlyDark ? "light" : "dark" });
-  };
+  }, [data.preferences, updatePreferences]);
 
   const checkBudgetThresholdsAfterChange = (
     nextExpenses: readonly ExpenseEntry[],
@@ -179,6 +194,16 @@ function ExpensesTrackerPage() {
       );
     }
   };
+
+  const handleOpenAddExpense = useCallback(() => {
+    setEditingExpense(null);
+    setExpenseModalOpen(true);
+  }, []);
+
+  const handleOpenEditExpense = useCallback((expense: ExpenseEntry) => {
+    setEditingExpense(expense);
+    setExpenseModalOpen(true);
+  }, []);
 
   const handleSaveExpense = (values: ExpenseFormValues, keepOpen = false) => {
     const now = new Date().toISOString();
@@ -226,7 +251,7 @@ function ExpensesTrackerPage() {
     }
   };
 
-  const handleDeleteExpense = (expense: ExpenseEntry) => {
+  const handleDeleteExpense = useCallback((expense: ExpenseEntry) => {
     setData((prev) => ({
       ...prev,
       expenses: prev.expenses.filter((item) => item.id !== expense.id),
@@ -250,50 +275,49 @@ function ExpensesTrackerPage() {
         },
       },
     });
-  };
+  }, []);
 
-  const handleCreateCategory = (input: {
-    name: string;
-    iconKey: string;
-    colorKey: string;
-  }): CategoryEntry => {
-    const created: CategoryEntry = {
-      id: generateUuid(),
-      user_id: "local",
-      name: input.name,
-      icon_key: input.iconKey,
-      color_key: input.colorKey,
-      created_at: new Date().toISOString(),
-    };
+  const handleCreateCategory = useCallback(
+    (input: { name: string; iconKey: string; colorKey: string }): CategoryEntry => {
+      const created: CategoryEntry = {
+        id: generateUuid(),
+        user_id: "local",
+        name: input.name,
+        icon_key: input.iconKey,
+        color_key: input.colorKey,
+        created_at: new Date().toISOString(),
+      };
 
-    setData((prev) => ({
-      ...prev,
-      categories: [...prev.categories, created],
-    }));
-    void putCategoryInDb(created);
-    toast.success(`Category "${created.name}" added`);
-    return created;
-  };
+      setData((prev) => ({
+        ...prev,
+        categories: [...prev.categories, created],
+      }));
+      void putCategoryInDb(created);
+      toast.success(`Category "${created.name}" added`);
+      return created;
+    },
+    [],
+  );
 
-  const handleUpdateCategory = (
-    category: CategoryEntry,
-    updates: { name: string; iconKey: string; colorKey: string },
-  ) => {
-    const updated: CategoryEntry = {
-      ...category,
-      name: updates.name,
-      icon_key: updates.iconKey,
-      color_key: updates.colorKey,
-    };
-    setData((prev) => ({
-      ...prev,
-      categories: prev.categories.map((item) => (item.id === updated.id ? updated : item)),
-    }));
-    void putCategoryInDb(updated);
-    toast.success(`Category "${updated.name}" updated`);
-  };
+  const handleUpdateCategory = useCallback(
+    (category: CategoryEntry, updates: { name: string; iconKey: string; colorKey: string }) => {
+      const updated: CategoryEntry = {
+        ...category,
+        name: updates.name,
+        icon_key: updates.iconKey,
+        color_key: updates.colorKey,
+      };
+      setData((prev) => ({
+        ...prev,
+        categories: prev.categories.map((item) => (item.id === updated.id ? updated : item)),
+      }));
+      void putCategoryInDb(updated);
+      toast.success(`Category "${updated.name}" updated`);
+    },
+    [],
+  );
 
-  const handleDeleteCategory = (category: CategoryEntry) => {
+  const handleDeleteCategory = useCallback((category: CategoryEntry) => {
     setData((prev) => ({
       ...prev,
       categories: prev.categories.filter((c) => c.id !== category.id || c.user_id === null),
@@ -304,45 +328,48 @@ function ExpensesTrackerPage() {
     }));
     void deleteCategoryFromDb(category.id);
     toast.success(`Category "${category.name}" removed`);
-  };
+  }, []);
 
-  const handleSaveBudget = (categoryId: string | null, amountMinor: number) => {
-    const now = new Date().toISOString();
-    const budgetDate = monthKeyToBudgetDate(monthKey);
-    const existing = data.budgets.find(
-      (b) => b.budget_month === budgetDate && b.category_id === categoryId,
-    );
+  const handleSaveBudget = useCallback(
+    (categoryId: string | null, amountMinor: number) => {
+      const now = new Date().toISOString();
+      const budgetDate = monthKeyToBudgetDate(monthKey);
+      const existing = data.budgets.find(
+        (b) => b.budget_month === budgetDate && b.category_id === categoryId,
+      );
 
-    const budget: BudgetEntry = existing
-      ? { ...existing, amount_minor: amountMinor, updated_at: now }
-      : {
-          id: generateUuid(),
-          user_id: "local",
-          category_id: categoryId,
-          budget_month: budgetDate,
-          amount_minor: amountMinor,
-          created_at: now,
-          updated_at: now,
-        };
+      const budget: BudgetEntry = existing
+        ? { ...existing, amount_minor: amountMinor, updated_at: now }
+        : {
+            id: generateUuid(),
+            user_id: "local",
+            category_id: categoryId,
+            budget_month: budgetDate,
+            amount_minor: amountMinor,
+            created_at: now,
+            updated_at: now,
+          };
 
-    const nextBudgets = existing
-      ? data.budgets.map((b) => (b.id === budget.id ? budget : b))
-      : [...data.budgets, budget];
+      const nextBudgets = existing
+        ? data.budgets.map((b) => (b.id === budget.id ? budget : b))
+        : [...data.budgets, budget];
 
-    setData((prev) => ({ ...prev, budgets: nextBudgets }));
-    void putBudgetInDb(budget);
-    toast.success(categoryId ? "Category budget saved" : "Monthly budget saved");
-    checkBudgetThresholdsAfterChange(data.expenses, data.categories, nextBudgets, monthKey);
-  };
+      setData((prev) => ({ ...prev, budgets: nextBudgets }));
+      void putBudgetInDb(budget);
+      toast.success(categoryId ? "Category budget saved" : "Monthly budget saved");
+      checkBudgetThresholdsAfterChange(data.expenses, data.categories, nextBudgets, monthKey);
+    },
+    [data.budgets, data.categories, data.expenses, monthKey],
+  );
 
-  const handleDeleteBudget = (budget: BudgetEntry) => {
+  const handleDeleteBudget = useCallback((budget: BudgetEntry) => {
     setData((prev) => ({
       ...prev,
       budgets: prev.budgets.filter((b) => b.id !== budget.id),
     }));
     void deleteBudgetFromDb(budget.id);
     toast.success("Budget removed");
-  };
+  }, []);
 
   const handleRestoreBackup = async (payload: BackupPayload, mode: "merge" | "replace") => {
     const restored = buildRestoredLocalData(data, payload, mode);
@@ -367,28 +394,28 @@ function ExpensesTrackerPage() {
   ];
 
   return (
-    <div className="min-h-dvh bg-background pb-24 md:pb-10">
+    <div className="min-h-dvh bg-background pb-24 max-md:landscape:pb-16 md:pb-10">
       {/* Top App Bar */}
-      <header className="sticky top-0 z-30 border-b bg-background/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3">
+      <header className="sticky top-0 z-30 border-b bg-background/92 backdrop-blur-md">
+        <div className="px-safe mx-auto flex max-w-5xl items-center justify-between gap-2 py-2.5 max-md:landscape:py-1.5 sm:py-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
-              <Wallet className="h-5 w-5" />
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs max-md:landscape:h-8 max-md:landscape:w-8">
+              <Wallet className="h-5 w-5 max-md:landscape:h-4 max-md:landscape:w-4" />
             </span>
             <div className="min-w-0">
               <h1 className="truncate text-base font-bold tracking-tight sm:text-lg">{APP_NAME}</h1>
               <button
                 type="button"
                 onClick={() => setSettingsDialogOpen(true)}
-                className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+                className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground max-md:landscape:hidden"
               >
-                <HardDrive className="h-3 w-3 text-primary" />
-                <span>Stored privately on device · Offline ready</span>
+                <HardDrive className="h-3 w-3 shrink-0 text-primary" />
+                <span className="truncate">Stored privately on device · Offline ready</span>
               </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1">
             {canPromptInstall && !isInstalled && (
               <Button
                 type="button"
@@ -406,6 +433,7 @@ function ExpensesTrackerPage() {
               type="button"
               variant="ghost"
               size="icon"
+              className="h-10 w-10 md:h-9 md:w-9"
               onClick={toggleQuickTheme}
               aria-label="Toggle light or dark theme"
               title="Toggle light or dark theme"
@@ -418,6 +446,7 @@ function ExpensesTrackerPage() {
               type="button"
               variant="ghost"
               size="icon"
+              className="h-10 w-10 md:h-9 md:w-9"
               onClick={() => setSettingsDialogOpen(true)}
               aria-label="Backup, storage, and settings"
               title="Backup, storage, and settings"
@@ -428,13 +457,13 @@ function ExpensesTrackerPage() {
         </div>
 
         {/* Month switcher & Desktop Navigation */}
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 border-t px-4 py-2">
-          <div className="flex items-center gap-1">
+        <div className="px-safe mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 border-t py-1.5 max-md:landscape:py-1 sm:py-2">
+          <div className="flex min-w-0 items-center gap-0.5 sm:gap-1">
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8"
+              className="h-9 w-9 sm:h-8 sm:w-8"
               onClick={() => setMonthKey((prev) => previousMonthKey(prev))}
               aria-label="Previous month"
             >
@@ -443,7 +472,7 @@ function ExpensesTrackerPage() {
             <button
               type="button"
               onClick={() => setMonthKey(currentMonthKey)}
-              className="min-w-[140px] rounded-lg px-2 py-1 text-center text-sm font-semibold transition-colors hover:bg-muted"
+              className="min-w-[132px] rounded-lg px-2 py-1.5 text-center text-sm font-semibold transition-colors hover:bg-muted sm:min-w-[144px] sm:py-1"
               title={monthKey !== currentMonthKey ? "Jump back to current month" : "Current month"}
             >
               {monthLabel(monthKey)}
@@ -452,7 +481,7 @@ function ExpensesTrackerPage() {
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8"
+              className="h-9 w-9 sm:h-8 sm:w-8"
               onClick={() => setMonthKey((prev) => nextMonthKey(prev))}
               aria-label="Next month"
             >
@@ -463,7 +492,7 @@ function ExpensesTrackerPage() {
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-xs text-primary"
+                className="h-8 px-2 text-xs text-primary sm:h-7"
                 onClick={() => setMonthKey(currentMonthKey)}
               >
                 Today
@@ -499,10 +528,7 @@ function ExpensesTrackerPage() {
               type="button"
               size="sm"
               className="hidden md:inline-flex"
-              onClick={() => {
-                setEditingExpense(null);
-                setExpenseModalOpen(true);
-              }}
+              onClick={handleOpenAddExpense}
             >
               <Plus className="mr-1 h-4 w-4" />
               Add Expense
@@ -512,16 +538,16 @@ function ExpensesTrackerPage() {
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-5xl space-y-4 px-4 py-4 sm:py-6">
+      <main className="px-safe mx-auto max-w-5xl space-y-3.5 py-3.5 sm:space-y-4 sm:py-6">
         {showInstallBanner && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/8 px-3.5 py-2.5 text-xs">
-            <div className="flex items-center gap-2.5">
+          <div className="flex items-center justify-between gap-2.5 rounded-xl border border-primary/25 bg-primary/8 px-3.5 py-2.5 text-xs">
+            <div className="flex min-w-0 items-center gap-2.5">
               {isIos ? (
                 <Share className="h-4 w-4 shrink-0 text-primary" />
               ) : (
                 <Download className="h-4 w-4 shrink-0 text-primary" />
               )}
-              <span>
+              <span className="min-w-0">
                 {isIos ? (
                   <>
                     Install on iPhone: tap <strong>Share</strong> then{" "}
@@ -536,11 +562,7 @@ function ExpensesTrackerPage() {
             </div>
             <div className="flex shrink-0 items-center gap-1">
               {canPromptInstall && (
-                <Button
-                  size="sm"
-                  className="h-7 px-2.5 text-xs"
-                  onClick={() => void promptInstall()}
-                >
+                <Button size="sm" className="h-8 px-3 text-xs" onClick={() => void promptInstall()}>
                   Install
                 </Button>
               )}
@@ -551,9 +573,9 @@ function ExpensesTrackerPage() {
                   dismissInstallBanner();
                   setBannerDismissed(true);
                 }}
-                className="rounded-md p-1 text-muted-foreground hover:text-foreground"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
           </div>
@@ -567,14 +589,8 @@ function ExpensesTrackerPage() {
             monthKey={monthKey}
             today={today}
             currency={data.preferences.currency}
-            onAddExpense={() => {
-              setEditingExpense(null);
-              setExpenseModalOpen(true);
-            }}
-            onEditExpense={(exp) => {
-              setEditingExpense(exp);
-              setExpenseModalOpen(true);
-            }}
+            onAddExpense={handleOpenAddExpense}
+            onEditExpense={handleOpenEditExpense}
             onNavigateTab={setActiveTab}
           />
         )}
@@ -586,25 +602,21 @@ function ExpensesTrackerPage() {
             monthKey={monthKey}
             today={today}
             currency={data.preferences.currency}
-            onAddExpense={() => {
-              setEditingExpense(null);
-              setExpenseModalOpen(true);
-            }}
-            onEditExpense={(exp) => {
-              setEditingExpense(exp);
-              setExpenseModalOpen(true);
-            }}
+            onAddExpense={handleOpenAddExpense}
+            onEditExpense={handleOpenEditExpense}
             onDeleteExpense={handleDeleteExpense}
           />
         )}
 
         {activeTab === "insights" && (
-          <InsightsView
-            expenses={data.expenses}
-            categories={data.categories}
-            monthKey={monthKey}
-            currency={data.preferences.currency}
-          />
+          <Suspense fallback={<InsightsSkeleton />}>
+            <InsightsView
+              expenses={data.expenses}
+              categories={data.categories}
+              monthKey={monthKey}
+              currency={data.preferences.currency}
+            />
+          </Suspense>
         )}
 
         {activeTab === "budgets" && (
@@ -628,7 +640,7 @@ function ExpensesTrackerPage() {
         aria-label="Mobile navigation"
         className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur-md md:hidden"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-5 items-center px-2 py-1.5">
+        <div className="px-safe mx-auto grid max-w-lg grid-cols-5 items-center py-1 max-md:landscape:py-0.5">
           {navItems.slice(0, 2).map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -638,11 +650,18 @@ function ExpensesTrackerPage() {
                 type="button"
                 onClick={() => setActiveTab(item.id)}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors",
+                  "flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-medium transition-all active:scale-95 max-md:landscape:min-h-10",
                   active ? "text-primary" : "text-muted-foreground",
                 )}
               >
-                <Icon className="h-5 w-5" />
+                <span
+                  className={cn(
+                    "flex h-6 w-10 items-center justify-center rounded-full transition-colors",
+                    active && "bg-primary/12",
+                  )}
+                >
+                  <Icon className="h-4.5 w-4.5" />
+                </span>
                 <span>{item.label}</span>
               </button>
             );
@@ -651,12 +670,9 @@ function ExpensesTrackerPage() {
           <div className="flex justify-center">
             <button
               type="button"
-              onClick={() => {
-                setEditingExpense(null);
-                setExpenseModalOpen(true);
-              }}
+              onClick={handleOpenAddExpense}
               aria-label="Add Expense"
-              className="-mt-5 flex h-13 w-13 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg transition-transform active:scale-95"
+              className="-mt-5 flex h-13 w-13 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg transition-transform active:scale-95 max-md:landscape:-mt-2 max-md:landscape:h-11 max-md:landscape:w-11"
             >
               <Plus className="h-6 w-6" />
             </button>
@@ -671,11 +687,18 @@ function ExpensesTrackerPage() {
                 type="button"
                 onClick={() => setActiveTab(item.id)}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors",
+                  "flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-medium transition-all active:scale-95 max-md:landscape:min-h-10",
                   active ? "text-primary" : "text-muted-foreground",
                 )}
               >
-                <Icon className="h-5 w-5" />
+                <span
+                  className={cn(
+                    "flex h-6 w-10 items-center justify-center rounded-full transition-colors",
+                    active && "bg-primary/12",
+                  )}
+                >
+                  <Icon className="h-4.5 w-4.5" />
+                </span>
                 <span>{item.label}</span>
               </button>
             );
