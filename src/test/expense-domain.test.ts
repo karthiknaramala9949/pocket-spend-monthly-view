@@ -7,6 +7,7 @@ import {
   DEFAULT_CATEGORIES,
   evaluateBudgetAlerts,
   expensesToCsv,
+  filterCollections,
   filterExpenses,
   groupExpensesByDate,
   monthBounds,
@@ -14,11 +15,14 @@ import {
   monthTotalsForYear,
   parseAmountToMinorUnits,
   summarizeByCategory,
+  summarizeCollections,
   summarizeExpenses,
   validateAndParseBackup,
   validateAndParseCsvImport,
+  validateCollectionInput,
   type BudgetEntry,
   type CategoryEntry,
+  type CollectionEntry,
   type ExpenseEntry,
 } from "@/lib/expense-domain";
 
@@ -242,5 +246,85 @@ describe("expense calculations", () => {
       () => "00000000-0000-4000-8000-000000000099",
     );
     expect(badCsv.ok).toBe(false);
+  });
+});
+
+describe("amount to collect domain logic", () => {
+  const existing: CollectionEntry[] = [
+    {
+      id: "11111111-1111-4111-8111-111111111101",
+      name: "Rahul Sharma",
+      amount_minor: 50000,
+      status: "pending",
+      created_at: "2026-12-01T08:00:00.000Z",
+      updated_at: "2026-12-01T08:00:00.000Z",
+    },
+    {
+      id: "11111111-1111-4111-8111-111111111102",
+      name: "Priya Nair",
+      amount_minor: 125000,
+      status: "paid",
+      created_at: "2026-12-01T09:00:00.000Z",
+      updated_at: "2026-12-01T09:30:00.000Z",
+    },
+  ];
+
+  it("validates names, amounts, and prevents duplicate pending records", () => {
+    expect(
+      validateCollectionInput({ name: "   ", amountInput: "100", status: "pending" }, existing).ok,
+    ).toBe(false);
+    expect(
+      validateCollectionInput({ name: "Amit", amountInput: "0", status: "pending" }, existing).ok,
+    ).toBe(false);
+    expect(
+      validateCollectionInput({ name: "Amit", amountInput: "-50", status: "pending" }, existing).ok,
+    ).toBe(false);
+
+    const dupPending = validateCollectionInput(
+      { name: "  rahul   sharma ", amountInput: "300", status: "pending" },
+      existing,
+    );
+    expect(dupPending.ok).toBe(false);
+
+    const editingSame = validateCollectionInput(
+      { name: "Rahul Sharma", amountInput: "650", status: "pending" },
+      existing,
+      existing[0]!.id,
+    );
+    expect(editingSame).toEqual({
+      ok: true,
+      name: "Rahul Sharma",
+      amountMinor: 65000,
+      status: "pending",
+    });
+
+    const newForPaidPerson = validateCollectionInput(
+      { name: "Priya Nair", amountInput: "400.50", status: "pending" },
+      existing,
+    );
+    expect(newForPaidPerson).toEqual({
+      ok: true,
+      name: "Priya Nair",
+      amountMinor: 40050,
+      status: "pending",
+    });
+  });
+
+  it("summarizes total, collected, and pending amounts and filters records", () => {
+    expect(summarizeCollections(existing)).toEqual({
+      totalMinor: 175000,
+      collectedMinor: 125000,
+      pendingMinor: 50000,
+      totalCount: 2,
+      paidCount: 1,
+      pendingCount: 1,
+    });
+
+    expect(filterCollections(existing, "all").map((r) => r.id)).toEqual([
+      existing[0]!.id,
+      existing[1]!.id,
+    ]);
+    expect(filterCollections(existing, "pending").map((r) => r.id)).toEqual([existing[0]!.id]);
+    expect(filterCollections(existing, "paid").map((r) => r.id)).toEqual([existing[1]!.id]);
   });
 });

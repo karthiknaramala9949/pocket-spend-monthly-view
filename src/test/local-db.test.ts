@@ -1,14 +1,21 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { DEFAULT_CATEGORIES, type BudgetEntry, type ExpenseEntry } from "@/lib/expense-domain";
+import {
+  DEFAULT_CATEGORIES,
+  type BudgetEntry,
+  type CollectionEntry,
+  type ExpenseEntry,
+} from "@/lib/expense-domain";
 import {
   buildRestoredLocalData,
   deleteBudgetFromDb,
   deleteCategoryFromDb,
+  deleteCollectionFromDb,
   deleteExpenseFromDb,
   loadLocalDatabase,
   putBudgetInDb,
   putCategoryInDb,
+  putCollectionInDb,
   putExpenseInDb,
   replaceAllDataInDb,
   savePreferencesInDb,
@@ -123,5 +130,57 @@ describe("local device database persistence", () => {
     const loaded = await loadLocalDatabase();
     expect(loaded.expenses).toHaveLength(1);
     expect(loaded.expenses[0]?.note).toBe("Imported");
+  });
+
+  it("persists, updates, and deletes amount-to-collect records independently of expenses", async () => {
+    const expense: ExpenseEntry = {
+      id: "e1000000-0000-4000-8000-000000000090",
+      amount_minor: 15000,
+      category_id: DEFAULT_CATEGORIES[0]!.id,
+      spent_on: "2026-12-01",
+      payment_method: "UPI",
+      note: "Lunch",
+      created_at: "2026-12-01T08:00:00.000Z",
+      updated_at: "2026-12-01T08:00:00.000Z",
+      deleted_at: null,
+      user_id: "local",
+    };
+    const record: CollectionEntry = {
+      id: "d1000000-0000-4000-8000-000000000001",
+      name: "Ananya",
+      amount_minor: 75000,
+      status: "pending",
+      created_at: "2026-12-01T10:00:00.000Z",
+      updated_at: "2026-12-01T10:00:00.000Z",
+    };
+
+    await putExpenseInDb(expense);
+    await putCollectionInDb(record);
+
+    const firstLoad = await loadLocalDatabase();
+    expect(firstLoad.expenses).toHaveLength(1);
+    expect(firstLoad.collections).toHaveLength(1);
+    expect(firstLoad.collections[0]).toMatchObject({
+      name: "Ananya",
+      amount_minor: 75000,
+      status: "pending",
+    });
+
+    await putCollectionInDb({
+      ...record,
+      amount_minor: 80000,
+      status: "paid",
+      updated_at: "2026-12-01T11:00:00.000Z",
+    });
+
+    const afterUpdate = await loadLocalDatabase();
+    expect(afterUpdate.collections[0]?.amount_minor).toBe(80000);
+    expect(afterUpdate.collections[0]?.status).toBe("paid");
+    expect(afterUpdate.expenses).toHaveLength(1);
+
+    await deleteCollectionFromDb(record.id);
+    const afterDelete = await loadLocalDatabase();
+    expect(afterDelete.collections).toHaveLength(0);
+    expect(afterDelete.expenses).toHaveLength(1);
   });
 });

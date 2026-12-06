@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  HandCoins,
   HardDrive,
   LayoutDashboard,
   ListOrdered,
@@ -13,12 +14,16 @@ import {
   Settings,
   Share,
   Sun,
-  Wallet,
   X,
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { BudgetsView } from "@/components/expense-tracker/budgets-view";
+import {
+  CollectionFormDialog,
+  type CollectionFormValues,
+} from "@/components/expense-tracker/collection-form-dialog";
+import { CollectionsView } from "@/components/expense-tracker/collections-view";
 import {
   ExpenseFormDialog,
   type ExpenseFormValues,
@@ -32,14 +37,17 @@ import {
   APP_NAME,
   evaluateBudgetAlerts,
   formatLocalDate,
+  formatMinorToInput,
   monthKeyFromDate,
   monthKeyToBudgetDate,
   monthLabel,
   nextMonthKey,
   previousMonthKey,
+  validateCollectionInput,
   type BackupPayload,
   type BudgetEntry,
   type CategoryEntry,
+  type CollectionEntry,
   type ExpenseEntry,
 } from "@/lib/expense-domain";
 import {
@@ -47,6 +55,7 @@ import {
   createDefaultLocalData,
   deleteBudgetFromDb,
   deleteCategoryFromDb,
+  deleteCollectionFromDb,
   deleteExpenseFromDb,
   dismissInstallBanner,
   ensurePersistentStorage,
@@ -55,6 +64,7 @@ import {
   loadLocalDatabase,
   putBudgetInDb,
   putCategoryInDb,
+  putCollectionInDb,
   putExpenseInDb,
   replaceAllDataInDb,
   savePreferencesInDb,
@@ -70,7 +80,7 @@ const InsightsView = lazy(() =>
   })),
 );
 
-type ActiveTab = "overview" | "transactions" | "insights" | "budgets";
+type ActiveTab = "overview" | "transactions" | "collect" | "insights" | "budgets";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -108,6 +118,8 @@ function ExpensesTrackerPage() {
 
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<ExpenseEntry | null>(null);
+  const [collectionModalOpen, setCollectionModalOpen] = useState(false);
+  const [editingCollection, setEditingCollection] = useState<CollectionEntry | null>(null);
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
 
   const { canPromptInstall, isInstalled, isIos, promptInstall } = usePwaInstall();
@@ -379,18 +391,131 @@ function ExpensesTrackerPage() {
       categories: restored.categories,
       expenses: restored.expenses,
       budgets: restored.budgets,
+      collections: restored.collections,
     }));
   };
+
+  const handleOpenAddCollection = useCallback(() => {
+    setEditingCollection(null);
+    setCollectionModalOpen(true);
+  }, []);
+
+  const handleOpenEditCollection = useCallback((record: CollectionEntry) => {
+    setEditingCollection(record);
+    setCollectionModalOpen(true);
+  }, []);
+
+  const handleSaveCollection = useCallback(
+    async (values: CollectionFormValues): Promise<boolean> => {
+      const now = new Date().toISOString();
+      const entry: CollectionEntry = editingCollection
+        ? {
+            ...editingCollection,
+            name: values.name,
+            amount_minor: values.amountMinor,
+            status: values.status,
+            updated_at: now,
+          }
+        : {
+            id: generateUuid(),
+            name: values.name,
+            amount_minor: values.amountMinor,
+            status: values.status,
+            created_at: now,
+            updated_at: now,
+          };
+
+      try {
+        await putCollectionInDb(entry);
+        setData((prev) => ({
+          ...prev,
+          collections: editingCollection
+            ? prev.collections.map((item) => (item.id === entry.id ? entry : item))
+            : [entry, ...prev.collections],
+        }));
+        toast.success(editingCollection ? "Collection record updated" : "Collection record added");
+        setEditingCollection(null);
+        return true;
+      } catch (error) {
+        console.error("[LocalDB] Failed saving collection record:", error);
+        toast.error("Could not save collection record to device storage.");
+        return false;
+      }
+    },
+    [editingCollection],
+  );
+
+  const handleDeleteCollection = useCallback(async (record: CollectionEntry) => {
+    try {
+      await deleteCollectionFromDb(record.id);
+      setData((prev) => ({
+        ...prev,
+        collections: prev.collections.filter((item) => item.id !== record.id),
+      }));
+      toast.success(`Deleted ${record.name}`);
+    } catch (error) {
+      console.error("[LocalDB] Failed deleting collection record:", error);
+      toast.error("Could not delete collection record from device storage.");
+    }
+  }, []);
+
+  const handleToggleCollectionStatus = useCallback(
+    async (record: CollectionEntry) => {
+      const nextStatus = record.status === "paid" ? "pending" : "paid";
+      const validation = validateCollectionInput(
+        {
+          name: record.name,
+          amountInput: formatMinorToInput(record.amount_minor),
+          status: nextStatus,
+        },
+        data.collections,
+        record.id,
+      );
+      if (!validation.ok) {
+        toast.error(validation.error);
+        return;
+      }
+
+      const updated: CollectionEntry = {
+        ...record,
+        status: nextStatus,
+        updated_at: new Date().toISOString(),
+      };
+
+      try {
+        await putCollectionInDb(updated);
+        setData((prev) => ({
+          ...prev,
+          collections: prev.collections.map((item) => (item.id === updated.id ? updated : item)),
+        }));
+        toast.success(
+          nextStatus === "paid"
+            ? `Marked ${record.name} as Paid`
+            : `Marked ${record.name} as Pending`,
+        );
+      } catch (error) {
+        console.error("[LocalDB] Failed updating collection status:", error);
+        toast.error("Could not update payment status on device storage.");
+      }
+    },
+    [data.collections],
+  );
 
   const defaultExpenseDate = monthKey === today.slice(0, 7) ? today : `${monthKey}-01`;
   const currentMonthKey = today.slice(0, 7);
   const showInstallBanner = !bannerDismissed && !isInstalled && (canPromptInstall || isIos);
 
-  const navItems: Array<{ id: ActiveTab; label: string; icon: typeof LayoutDashboard }> = [
-    { id: "overview", label: "Overview", icon: LayoutDashboard },
-    { id: "transactions", label: "Transactions", icon: ListOrdered },
-    { id: "insights", label: "Insights", icon: BarChart3 },
-    { id: "budgets", label: "Budgets", icon: PiggyBank },
+  const navItems: Array<{
+    id: ActiveTab;
+    label: string;
+    mobileLabel: string;
+    icon: typeof LayoutDashboard;
+  }> = [
+    { id: "overview", label: "Overview", mobileLabel: "Overview", icon: LayoutDashboard },
+    { id: "transactions", label: "Transactions", mobileLabel: "Spends", icon: ListOrdered },
+    { id: "collect", label: "Amount to Collect", mobileLabel: "Collect", icon: HandCoins },
+    { id: "insights", label: "Insights", mobileLabel: "Insights", icon: BarChart3 },
+    { id: "budgets", label: "Budgets", mobileLabel: "Budgets", icon: PiggyBank },
   ];
 
   return (
@@ -399,9 +524,11 @@ function ExpensesTrackerPage() {
       <header className="sticky top-0 z-30 border-b bg-background/92 backdrop-blur-md">
         <div className="px-safe mx-auto flex max-w-5xl items-center justify-between gap-2 py-2.5 max-md:landscape:py-1.5 sm:py-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs max-md:landscape:h-8 max-md:landscape:w-8">
-              <Wallet className="h-5 w-5 max-md:landscape:h-4 max-md:landscape:w-4" />
-            </span>
+            <img
+              src="/icons/icon.svg"
+              alt=""
+              className="h-9 w-9 shrink-0 rounded-xl shadow-xs max-md:landscape:h-8 max-md:landscape:w-8"
+            />
             <div className="min-w-0">
               <h1 className="truncate text-base font-bold tracking-tight sm:text-lg">{APP_NAME}</h1>
               <button
@@ -510,15 +637,21 @@ function ExpensesTrackerPage() {
                     key={item.id}
                     type="button"
                     onClick={() => setActiveTab(item.id)}
+                    aria-label={item.label}
                     className={cn(
-                      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+                      "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors lg:px-3",
                       active
                         ? "bg-primary text-primary-foreground shadow-xs"
                         : "text-muted-foreground hover:bg-muted hover:text-foreground",
                     )}
                   >
-                    <Icon className="h-4 w-4" />
-                    {item.label}
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span className={item.id === "collect" ? "lg:hidden" : "hidden"}>
+                      {item.mobileLabel}
+                    </span>
+                    <span className={item.id === "collect" ? "hidden lg:inline" : ""}>
+                      {item.label}
+                    </span>
                   </button>
                 );
               })}
@@ -608,6 +741,17 @@ function ExpensesTrackerPage() {
           />
         )}
 
+        {activeTab === "collect" && (
+          <CollectionsView
+            collections={data.collections}
+            currency={data.preferences.currency}
+            onAddRecord={handleOpenAddCollection}
+            onEditRecord={handleOpenEditCollection}
+            onDeleteRecord={(record) => void handleDeleteCollection(record)}
+            onToggleStatus={(record) => void handleToggleCollectionStatus(record)}
+          />
+        )}
+
         {activeTab === "insights" && (
           <Suspense fallback={<InsightsSkeleton />}>
             <InsightsView
@@ -635,19 +779,30 @@ function ExpensesTrackerPage() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation + Quick Add FAB */}
+      {/* Mobile Quick Add FAB */}
+      <button
+        type="button"
+        onClick={activeTab === "collect" ? handleOpenAddCollection : handleOpenAddExpense}
+        aria-label={activeTab === "collect" ? "Add Person" : "Add Expense"}
+        className="fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-30 flex h-13 w-13 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg transition-transform active:scale-95 md:hidden"
+      >
+        <Plus className="h-6 w-6" />
+      </button>
+
+      {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
         className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur-md md:hidden"
       >
         <div className="px-safe mx-auto grid max-w-lg grid-cols-5 items-center py-1 max-md:landscape:py-0.5">
-          {navItems.slice(0, 2).map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
+                aria-label={item.label}
                 onClick={() => setActiveTab(item.id)}
                 className={cn(
                   "flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-medium transition-all active:scale-95 max-md:landscape:min-h-10",
@@ -662,44 +817,7 @@ function ExpensesTrackerPage() {
                 >
                   <Icon className="h-4.5 w-4.5" />
                 </span>
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-
-          <div className="flex justify-center">
-            <button
-              type="button"
-              onClick={handleOpenAddExpense}
-              aria-label="Add Expense"
-              className="-mt-5 flex h-13 w-13 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg transition-transform active:scale-95 max-md:landscape:-mt-2 max-md:landscape:h-11 max-md:landscape:w-11"
-            >
-              <Plus className="h-6 w-6" />
-            </button>
-          </div>
-
-          {navItems.slice(2).map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={cn(
-                  "flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-medium transition-all active:scale-95 max-md:landscape:min-h-10",
-                  active ? "text-primary" : "text-muted-foreground",
-                )}
-              >
-                <span
-                  className={cn(
-                    "flex h-6 w-10 items-center justify-center rounded-full transition-colors",
-                    active && "bg-primary/12",
-                  )}
-                >
-                  <Icon className="h-4.5 w-4.5" />
-                </span>
-                <span>{item.label}</span>
+                <span className="truncate">{item.mobileLabel}</span>
               </button>
             );
           })}
@@ -721,6 +839,17 @@ function ExpensesTrackerPage() {
         onCreateCategory={handleCreateCategory}
       />
 
+      <CollectionFormDialog
+        open={collectionModalOpen}
+        onOpenChange={(open) => {
+          setCollectionModalOpen(open);
+          if (!open) setEditingCollection(null);
+        }}
+        editingRecord={editingCollection}
+        existingRecords={data.collections}
+        onSave={handleSaveCollection}
+      />
+
       <SettingsBackupDialog
         open={settingsDialogOpen}
         onOpenChange={setSettingsDialogOpen}
@@ -729,6 +858,7 @@ function ExpensesTrackerPage() {
         categories={data.categories}
         expenses={data.expenses}
         budgets={data.budgets}
+        collections={data.collections}
         storageEngine={data.storageEngine}
         storagePersisted={storagePersisted}
         storageUsageBytes={storageUsageBytes}

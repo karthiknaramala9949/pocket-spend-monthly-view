@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="navyBg" x1="48" y1="24" x2="464" y2="488" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#132645"/>
+      <stop offset="50%" stop-color="#0B172B"/>
+      <stop offset="100%" stop-color="#060E1C"/>
+    </linearGradient>
+    <radialGradient id="emeraldGlow" cx="50%" cy="48%" r="46%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="walletBack" x1="120" y1="120" x2="360" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D9488"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+    <linearGradient id="walletBody" x1="108" y1="158" x2="392" y2="394" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="35%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="claspGrad" x1="322" y1="234" x2="418" y2="314" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6EE7B7"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <filter id="walletShadow" x="76" y="114" width="376" height="316" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#020813" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#navyBg)"/>
+         <rect x="17.5" y="17.5" width="477" height="477" rx="110.5" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="3"/>
+
+  <circle cx="256" cy="252" r="210" fill="url(#emeraldGlow)"/>
+
+  <g transform="translate(0.00, 0.00) scale(1)">
+    <g filter="url(#walletShadow)">
+      <!-- Subtle upper wallet flap / folded pocket -->
+      <path d="M126 168C126 144.804 144.804 126 168 126H332C349.673 126 364 140.327 364 158V176H126V168Z" fill="url(#walletBack)"/>
+      <!-- Crisp inner card edge hint -->
+      <rect x="148" y="140" width="188" height="24" rx="8" fill="#A7F3D0" fill-opacity="0.28"/>
+
+      <!-- Main wallet body -->
+      <rect x="104" y="160" width="286" height="226" rx="40" fill="url(#walletBody)"/>
+      <!-- Subtle top highlight border on wallet body -->
+      <rect x="105.5" y="161.5" width="283" height="223" rx="38.5" stroke="#FFFFFF" stroke-opacity="0.24" stroke-width="3"/>
+
+      <!-- Wallet clasp / strap on right -->
+      <rect x="320" y="236" width="88" height="74" rx="24" fill="url(#claspGrad)"/>
+      <rect x="321.5" y="237.5" width="85" height="71" rx="22.5" stroke="#FFFFFF" stroke-opacity="0.32" stroke-width="3"/>
+      <!-- Clasp snap button -->
+      <circle cx="356" cy="273" r="11" fill="#0B172B"/>
+      <circle cx="356" cy="273" r="4.5" fill="#6EE7B7"/>
+    </g>
+
+    <!-- Crisp Indian Rupee (₹) symbol centered in wallet main area -->
+    <g transform="translate(154, 206)" stroke="#FFFFFF" stroke-width="14.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <line x1="12" y1="16" x2="96" y2="16"/>
+      <line x1="12" y1="45" x2="96" y2="45"/>
+      <path d="M36 16 C64 16 74 34 70 50 C66 66 49 74 22 74 L78 124"/>
+    </g>
+  </g>
+</svg>

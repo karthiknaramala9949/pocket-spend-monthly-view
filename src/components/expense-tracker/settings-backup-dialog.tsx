@@ -49,6 +49,7 @@ import {
   type BackupPayload,
   type BudgetEntry,
   type CategoryEntry,
+  type CollectionEntry,
   type ExpenseEntry,
   type SupportedCurrencyCode,
 } from "@/lib/expense-domain";
@@ -64,6 +65,7 @@ type SettingsBackupDialogProps = {
   categories: readonly CategoryEntry[];
   expenses: readonly ExpenseEntry[];
   budgets: readonly BudgetEntry[];
+  collections?: readonly CollectionEntry[];
   storageEngine: "indexeddb" | "localstorage" | "memory";
   storagePersisted: boolean;
   storageUsageBytes: number | null;
@@ -97,6 +99,7 @@ export function SettingsBackupDialog({
   categories,
   expenses,
   budgets,
+  collections = [],
   storageEngine,
   storagePersisted,
   storageUsageBytes,
@@ -114,7 +117,7 @@ export function SettingsBackupDialog({
   const [restoring, setRestoring] = useState(false);
 
   const handleExportJson = () => {
-    const payload = buildBackupPayload({ categories, expenses, budgets });
+    const payload = buildBackupPayload({ categories, expenses, budgets, collections });
     const stamp = formatLocalDate(new Date());
     downloadFile(
       JSON.stringify(payload, null, 2),
@@ -207,7 +210,7 @@ export function SettingsBackupDialog({
           <div className="min-w-0 rounded-lg border bg-background p-2">
             <p className="text-muted-foreground">Records</p>
             <p className="mt-0.5 truncate font-semibold tabular-nums">
-              {activeExpensesCount} exp · {budgets.length} bdg
+              {activeExpensesCount} exp · {budgets.length} bdg · {collections.length} col
             </p>
           </div>
           <div className="min-w-0 rounded-lg border bg-background p-2">

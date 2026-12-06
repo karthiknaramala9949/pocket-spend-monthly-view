@@ -2,9 +2,11 @@ import {
   DEFAULT_CATEGORIES,
   DEFAULT_CURRENCY,
   monthKeyToBudgetDate,
+  normalizeCollectionName,
   type BackupPayload,
   type BudgetEntry,
   type CategoryEntry,
+  type CollectionEntry,
   type ExpenseEntry,
   type SupportedCurrencyCode,
 } from "./expense-domain";
@@ -20,15 +22,17 @@ export type LocalWorkspaceData = {
   categories: CategoryEntry[];
   expenses: ExpenseEntry[];
   budgets: BudgetEntry[];
+  collections: CollectionEntry[];
   preferences: AppPreferences;
   storageEngine: "indexeddb" | "localstorage" | "memory";
 };
 
 const DB_NAME = "expenses-tracker-db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_CATEGORIES = "categories";
 const STORE_EXPENSES = "expenses";
 const STORE_BUDGETS = "budgets";
+const STORE_COLLECTIONS = "collections";
 const STORE_META = "meta";
 
 const LEGACY_PREFS_KEY = "expenses-tracker:prefs:v1";
@@ -77,9 +81,39 @@ export function createDefaultLocalData(): LocalWorkspaceData {
     categories: [...DEFAULT_CATEGORIES],
     expenses: [],
     budgets: [],
+    collections: [],
     preferences: { ...DEFAULT_PREFERENCES },
     storageEngine: "memory",
   };
+}
+
+function normalizeCollectionRecord(
+  input: Partial<CollectionEntry> | null | undefined,
+): CollectionEntry | null {
+  if (!input || typeof input.id !== "string" || !input.id) return null;
+  const name = typeof input.name === "string" ? normalizeCollectionName(input.name) : "";
+  if (!name) return null;
+  const amountMinor = Number(input.amount_minor);
+  if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) return null;
+  const now = new Date().toISOString();
+  return {
+    id: input.id,
+    name: name.slice(0, 80),
+    amount_minor: amountMinor,
+    status: input.status === "paid" ? "paid" : "pending",
+    created_at: typeof input.created_at === "string" && input.created_at ? input.created_at : now,
+    updated_at: typeof input.updated_at === "string" && input.updated_at ? input.updated_at : now,
+  };
+}
+
+function sanitizeCollections(items: unknown): CollectionEntry[] {
+  if (!Array.isArray(items)) return [];
+  const normalized: CollectionEntry[] = [];
+  for (const item of items) {
+    const parsed = normalizeCollectionRecord(item as Partial<CollectionEntry>);
+    if (parsed) normalized.push(parsed);
+  }
+  return normalized;
 }
 
 function normalizePreferences(input: Partial<AppPreferences> | null | undefined): AppPreferences {
@@ -146,6 +180,10 @@ function openDatabase(): Promise<IDBDatabase> {
         const budgetStore = db.createObjectStore(STORE_BUDGETS, { keyPath: "id" });
         budgetStore.createIndex("budget_month", "budget_month", { unique: false });
       }
+      if (!db.objectStoreNames.contains(STORE_COLLECTIONS)) {
+        const collectionStore = db.createObjectStore(STORE_COLLECTIONS, { keyPath: "id" });
+        collectionStore.createIndex("status", "status", { unique: false });
+      }
       if (!db.objectStoreNames.contains(STORE_META)) {
         db.createObjectStore(STORE_META, { keyPath: "key" });
       }
@@ -201,6 +239,7 @@ function readFallbackLocalStorage(): LocalWorkspaceData {
           ? parsed.expenses.filter((item) => !item.deleted_at)
           : [],
         budgets: Array.isArray(parsed.budgets) ? parsed.budgets : [],
+        collections: sanitizeCollections(parsed.collections),
         preferences: normalizePreferences(parsed.preferences ?? prefs),
         storageEngine: "localstorage",
       };
@@ -212,6 +251,7 @@ function readFallbackLocalStorage(): LocalWorkspaceData {
         categories: CategoryEntry[];
         expenses: ExpenseEntry[];
         budgets: BudgetEntry[];
+        collections: CollectionEntry[];
       }>;
       return {
         categories: mergeWithDefaultCategories(
@@ -221,6 +261,7 @@ function readFallbackLocalStorage(): LocalWorkspaceData {
           ? legacy.expenses.filter((item) => !item.deleted_at)
           : [],
         budgets: Array.isArray(legacy.budgets) ? legacy.budgets : [],
+        collections: sanitizeCollections(legacy.collections),
         preferences: prefs,
         storageEngine: "localstorage",
       };
@@ -246,6 +287,7 @@ function writeFallbackLocalStorage(data: LocalWorkspaceData): void {
         categories: data.categories,
         expenses: data.expenses,
         budgets: data.budgets,
+        collections: data.collections,
         preferences: data.preferences,
       }),
     );
@@ -263,10 +305,11 @@ export async function loadLocalDatabase(): Promise<LocalWorkspaceData> {
   let db: IDBDatabase | null = null;
   try {
     db = await openDatabase();
-    const [categories, expenses, budgets, metaRows] = await Promise.all([
+    const [categories, expenses, budgets, collections, metaRows] = await Promise.all([
       readAllFromStore<CategoryEntry>(db, STORE_CATEGORIES),
       readAllFromStore<ExpenseEntry>(db, STORE_EXPENSES),
       readAllFromStore<BudgetEntry>(db, STORE_BUDGETS),
+      readAllFromStore<CollectionEntry>(db, STORE_COLLECTIONS),
       readAllFromStore<{ key: string; value: unknown }>(db, STORE_META),
     ]);
 
@@ -279,13 +322,16 @@ export async function loadLocalDatabase(): Promise<LocalWorkspaceData> {
       const initialCategories = mergeWithDefaultCategories([...legacy.categories, ...categories]);
       const initialExpenses = expenses.length > 0 ? expenses : legacy.expenses;
       const initialBudgets = budgets.length > 0 ? budgets : legacy.budgets;
+      const initialCollections = sanitizeCollections(
+        collections.length > 0 ? collections : legacy.collections,
+      );
       const initialPrefs = normalizePreferences(
         (metaMap.get("preferences") as Partial<AppPreferences> | undefined) ?? legacy.preferences,
       );
 
       await runWriteTransaction(
         db,
-        [STORE_CATEGORIES, STORE_EXPENSES, STORE_BUDGETS, STORE_META],
+        [STORE_CATEGORIES, STORE_EXPENSES, STORE_BUDGETS, STORE_COLLECTIONS, STORE_META],
         (tx) => {
           const catStore = tx.objectStore(STORE_CATEGORIES);
           for (const cat of initialCategories) catStore.put(cat);
@@ -297,6 +343,9 @@ export async function loadLocalDatabase(): Promise<LocalWorkspaceData> {
 
           const budgetStore = tx.objectStore(STORE_BUDGETS);
           for (const budget of initialBudgets) budgetStore.put(budget);
+
+          const collectionStore = tx.objectStore(STORE_COLLECTIONS);
+          for (const collection of initialCollections) collectionStore.put(collection);
 
           const metaStore = tx.objectStore(STORE_META);
           metaStore.put({ key: "preferences", value: initialPrefs });
@@ -310,6 +359,7 @@ export async function loadLocalDatabase(): Promise<LocalWorkspaceData> {
         categories: initialCategories,
         expenses: initialExpenses.filter((e) => !e.deleted_at),
         budgets: initialBudgets,
+        collections: initialCollections,
         preferences: initialPrefs,
         storageEngine: "indexeddb",
       };
@@ -324,6 +374,7 @@ export async function loadLocalDatabase(): Promise<LocalWorkspaceData> {
       categories: mergeWithDefaultCategories(categories),
       expenses: expenses.filter((e) => !e.deleted_at),
       budgets,
+      collections: sanitizeCollections(collections),
       preferences: prefs,
       storageEngine: "indexeddb",
     };
@@ -481,6 +532,48 @@ export async function deleteBudgetFromDb(budgetId: string): Promise<void> {
   }
 }
 
+export async function putCollectionInDb(record: CollectionEntry): Promise<void> {
+  if (!hasIndexedDb()) {
+    const current = readFallbackLocalStorage();
+    const idx = current.collections.findIndex((c) => c.id === record.id);
+    const nextCollections =
+      idx >= 0
+        ? current.collections.map((c) => (c.id === record.id ? record : c))
+        : [record, ...current.collections];
+    writeFallbackLocalStorage({ ...current, collections: nextCollections });
+    return;
+  }
+
+  const db = await openDatabase();
+  try {
+    await runWriteTransaction(db, [STORE_COLLECTIONS], (tx) => {
+      tx.objectStore(STORE_COLLECTIONS).put(record);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function deleteCollectionFromDb(recordId: string): Promise<void> {
+  if (!hasIndexedDb()) {
+    const current = readFallbackLocalStorage();
+    writeFallbackLocalStorage({
+      ...current,
+      collections: current.collections.filter((c) => c.id !== recordId),
+    });
+    return;
+  }
+
+  const db = await openDatabase();
+  try {
+    await runWriteTransaction(db, [STORE_COLLECTIONS], (tx) => {
+      tx.objectStore(STORE_COLLECTIONS).delete(recordId);
+    });
+  } finally {
+    db.close();
+  }
+}
+
 export async function savePreferencesInDb(prefs: AppPreferences): Promise<void> {
   savePreferencesCache(prefs);
   if (!hasIndexedDb()) {
@@ -500,13 +593,17 @@ export async function savePreferencesInDb(prefs: AppPreferences): Promise<void> 
 }
 
 export function buildRestoredLocalData(
-  current: Pick<LocalWorkspaceData, "categories" | "expenses" | "budgets">,
+  current: Pick<LocalWorkspaceData, "categories" | "expenses" | "budgets"> & {
+    collections?: CollectionEntry[];
+  },
   backup: BackupPayload,
   mode: "merge" | "replace",
-): Pick<LocalWorkspaceData, "categories" | "expenses" | "budgets"> {
+): Pick<LocalWorkspaceData, "categories" | "expenses" | "budgets" | "collections"> {
   const baseCategories = mode === "replace" ? [...DEFAULT_CATEGORIES] : [...current.categories];
   const baseExpenses = mode === "replace" ? [] : [...current.expenses];
   const baseBudgets = mode === "replace" ? [] : [...current.budgets];
+  const baseCollections =
+    mode === "replace" && backup.collections !== undefined ? [] : [...(current.collections ?? [])];
 
   const defaultIds = new Set(DEFAULT_CATEGORIES.map((c) => c.id));
   const customCategories: CategoryEntry[] = backup.categories
@@ -550,15 +647,23 @@ export function buildRestoredLocalData(
     budgetMap.set(`${b.budget_month}:${b.category_id ?? "overall"}`, b);
   }
 
+  const collectionMap = new Map(baseCollections.map((c) => [c.id, c]));
+  for (const item of backup.collections ?? []) {
+    collectionMap.set(item.id, item);
+  }
+
   return {
     categories: mergeWithDefaultCategories(Array.from(categoryMap.values())),
     expenses: Array.from(expenseMap.values()),
     budgets: Array.from(budgetMap.values()),
+    collections: Array.from(collectionMap.values()),
   };
 }
 
 export async function replaceAllDataInDb(
-  next: Pick<LocalWorkspaceData, "categories" | "expenses" | "budgets">,
+  next: Pick<LocalWorkspaceData, "categories" | "expenses" | "budgets"> & {
+    collections?: CollectionEntry[];
+  },
 ): Promise<void> {
   if (!hasIndexedDb()) {
     const current = readFallbackLocalStorage();
@@ -567,13 +672,17 @@ export async function replaceAllDataInDb(
       categories: mergeWithDefaultCategories(next.categories),
       expenses: next.expenses,
       budgets: next.budgets,
+      collections: next.collections ?? current.collections,
     });
     return;
   }
 
   const db = await openDatabase();
   try {
-    await runWriteTransaction(db, [STORE_CATEGORIES, STORE_EXPENSES, STORE_BUDGETS], (tx) => {
+    const stores = next.collections
+      ? [STORE_CATEGORIES, STORE_EXPENSES, STORE_BUDGETS, STORE_COLLECTIONS]
+      : [STORE_CATEGORIES, STORE_EXPENSES, STORE_BUDGETS];
+    await runWriteTransaction(db, stores, (tx) => {
       const catStore = tx.objectStore(STORE_CATEGORIES);
       catStore.clear();
       for (const cat of mergeWithDefaultCategories(next.categories)) {
@@ -590,6 +699,14 @@ export async function replaceAllDataInDb(
       budgetStore.clear();
       for (const budget of next.budgets) {
         budgetStore.put(budget);
+      }
+
+      if (next.collections) {
+        const collectionStore = tx.objectStore(STORE_COLLECTIONS);
+        collectionStore.clear();
+        for (const item of next.collections) {
+          collectionStore.put(item);
+        }
       }
     });
   } finally {

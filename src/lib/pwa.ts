@@ -35,11 +35,17 @@ export function registerPreviewSafeServiceWorker(): void {
     return;
   }
 
-  window.addEventListener("load", () => {
+  const register = () => {
     navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch((err) => {
       console.warn("[PWA] Service worker registration skipped:", err);
     });
-  });
+  };
+
+  if (document.readyState === "complete") {
+    register();
+  } else {
+    window.addEventListener("load", register, { once: true });
+  }
 }
 
 export function applyThemePreference(theme: ThemeMode): void {

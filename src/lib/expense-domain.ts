@@ -34,6 +34,28 @@ export type BudgetEntry = {
   updated_at: string;
 };
 
+export type CollectionStatus = "pending" | "paid";
+
+export type CollectionEntry = {
+  id: string;
+  name: string;
+  amount_minor: number;
+  status: CollectionStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CollectionFilter = "all" | CollectionStatus;
+
+export type CollectionSummary = {
+  totalMinor: number;
+  collectedMinor: number;
+  pendingMinor: number;
+  totalCount: number;
+  paidCount: number;
+  pendingCount: number;
+};
+
 export type ExpenseSummary = {
   todayTotalMinor: number;
   weekTotalMinor: number;
@@ -199,7 +221,117 @@ export function parseAmountToMinorUnits(input: string): number | null {
 
   const [whole = "0", fraction = ""] = value.split(".");
   const amount = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
-  return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+  return Number.isSafeInteger(amount) && amount > 0 && amount <= 100_000_000_000 ? amount : null;
+}
+
+export function normalizeCollectionName(name: string): string {
+  return name.trim().replace(/\s+/g, " ");
+}
+
+export function collectionNameKey(name: string): string {
+  return normalizeCollectionName(name).toLowerCase();
+}
+
+export function validateCollectionInput(
+  input: { name: string; amountInput: string; status: CollectionStatus },
+  existing: readonly CollectionEntry[],
+  editingId?: string | null,
+):
+  | { ok: true; name: string; amountMinor: number; status: CollectionStatus }
+  | { ok: false; error: string } {
+  const cleanName = normalizeCollectionName(input.name);
+  if (!cleanName) {
+    return { ok: false, error: "Enter the person's name." };
+  }
+  if (cleanName.length > 80) {
+    return { ok: false, error: "Person's name must be 80 characters or fewer." };
+  }
+
+  const amountMinor = parseAmountToMinorUnits(input.amountInput);
+  if (!amountMinor) {
+    return {
+      ok: false,
+      error: "Enter a valid amount greater than 0 (up to 2 decimal places).",
+    };
+  }
+
+  const nameKey = collectionNameKey(cleanName);
+  const conflictingPending =
+    input.status === "pending"
+      ? existing.find(
+          (item) =>
+            item.id !== editingId &&
+            item.status === "pending" &&
+            collectionNameKey(item.name) === nameKey,
+        )
+      : undefined;
+
+  if (conflictingPending) {
+    return {
+      ok: false,
+      error: `A pending record for "${conflictingPending.name}" already exists. Edit that record instead.`,
+    };
+  }
+
+  if (!editingId) {
+    const exactDuplicate = existing.find(
+      (item) =>
+        item.status === input.status &&
+        item.amount_minor === amountMinor &&
+        collectionNameKey(item.name) === nameKey,
+    );
+    if (exactDuplicate) {
+      return {
+        ok: false,
+        error: `A ${input.status} record for "${exactDuplicate.name}" with the same amount already exists.`,
+      };
+    }
+  }
+
+  return { ok: true, name: cleanName, amountMinor, status: input.status };
+}
+
+export function summarizeCollections(records: readonly CollectionEntry[]): CollectionSummary {
+  let totalMinor = 0;
+  let collectedMinor = 0;
+  let pendingMinor = 0;
+  let paidCount = 0;
+  let pendingCount = 0;
+
+  for (const record of records) {
+    totalMinor += record.amount_minor;
+    if (record.status === "paid") {
+      collectedMinor += record.amount_minor;
+      paidCount += 1;
+    } else {
+      pendingMinor += record.amount_minor;
+      pendingCount += 1;
+    }
+  }
+
+  return {
+    totalMinor,
+    collectedMinor,
+    pendingMinor,
+    totalCount: records.length,
+    paidCount,
+    pendingCount,
+  };
+}
+
+export function filterCollections(
+  records: readonly CollectionEntry[],
+  filter: CollectionFilter,
+): CollectionEntry[] {
+  const filtered =
+    filter === "all" ? [...records] : records.filter((record) => record.status === filter);
+
+  return filtered.sort((a, b) => {
+    if (a.status !== b.status) {
+      return a.status === "pending" ? -1 : 1;
+    }
+    return b.created_at.localeCompare(a.created_at) || a.name.localeCompare(b.name);
+  });
 }
 
 export function formatMinorToInput(amountMinor: number): string {
@@ -670,6 +802,21 @@ const backupBudgetSchema = z.object({
     .default(() => new Date().toISOString()),
 });
 
+const backupCollectionSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().trim().min(1).max(80),
+  amount_minor: z.number().int().positive().max(100_000_000_000),
+  status: z.enum(["pending", "paid"]).default("pending"),
+  created_at: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString()),
+  updated_at: z
+    .string()
+    .optional()
+    .default(() => new Date().toISOString()),
+});
+
 export const backupPayloadSchema = z.object({
   app: z.string().optional(),
   version: z.literal(1),
@@ -677,6 +824,7 @@ export const backupPayloadSchema = z.object({
   categories: z.array(backupCategorySchema),
   expenses: z.array(backupExpenseSchema),
   budgets: z.array(backupBudgetSchema),
+  collections: z.array(backupCollectionSchema).optional(),
 });
 
 export type BackupPayload = z.infer<typeof backupPayloadSchema>;
@@ -685,6 +833,7 @@ export function buildBackupPayload(data: {
   categories: readonly CategoryEntry[];
   expenses: readonly ExpenseEntry[];
   budgets: readonly BudgetEntry[];
+  collections?: readonly CollectionEntry[];
 }): BackupPayload {
   return {
     app: APP_NAME,
@@ -693,6 +842,7 @@ export function buildBackupPayload(data: {
     categories: data.categories.filter((cat) => cat.user_id !== null),
     expenses: data.expenses.filter((exp) => !exp.deleted_at),
     budgets: [...data.budgets],
+    ...(data.collections ? { collections: [...data.collections] } : {}),
   };
 }
 
