@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BudgetsView } from "@/components/expense-tracker/budgets-view";
+import { ExpenseFormDialog } from "@/components/expense-tracker/expense-form-dialog";
 import { OverviewView } from "@/components/expense-tracker/overview-view";
 import { TransactionsView } from "@/components/expense-tracker/transactions-view";
-import { DEFAULT_CATEGORIES, type BudgetEntry, type ExpenseEntry } from "@/lib/expense-domain";
+import { DEFAULT_CATEGORIES, type ExpenseEntry } from "@/lib/expense-domain";
 
 function makeExpense(overrides: Partial<ExpenseEntry> = {}): ExpenseEntry {
   return {
@@ -27,25 +27,13 @@ describe("Expenses Tracker UI views", () => {
     window.localStorage.clear();
   });
 
-  it("shows monthly totals, remaining budget, and 80% warning alert on Overview", () => {
+  it("shows monthly totals, highest categories, and recent expenses on Overview", () => {
     const expenses = [makeExpense({ amount_minor: 85000 })];
-    const budgets: BudgetEntry[] = [
-      {
-        id: "b1000000-0000-4000-8000-000000000001",
-        user_id: "local",
-        category_id: null,
-        budget_month: "2026-12-01",
-        amount_minor: 100000,
-        created_at: "2026-12-01T00:00:00.000Z",
-        updated_at: "2026-12-01T00:00:00.000Z",
-      },
-    ];
 
     render(
       <OverviewView
         expenses={expenses}
         categories={DEFAULT_CATEGORIES}
-        budgets={budgets}
         monthKey="2026-12"
         today="2026-12-01"
         currency="INR"
@@ -55,8 +43,8 @@ describe("Expenses Tracker UI views", () => {
       />,
     );
 
-    expect(screen.getByText(/Monthly Budget \(85% used\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/Approaching budget limit \(80%\+\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/December 2026 Spend/i)).toBeInTheDocument();
+    expect(screen.getAllByText("₹850.00").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Team lunch")).toBeInTheDocument();
   });
 
@@ -91,8 +79,8 @@ describe("Expenses Tracker UI views", () => {
     expect(onDelete.mock.calls[0]?.[0]?.id).toBe("e1");
   });
 
-  it("saves overall budget and creates custom categories in BudgetsView", async () => {
-    const onSaveBudget = vi.fn();
+  it("creates custom categories inline and saves expenses in ExpenseFormDialog", async () => {
+    const onSave = vi.fn();
     const onCreateCategory = vi.fn((input) => ({
       id: "c1",
       user_id: "local",
@@ -103,33 +91,35 @@ describe("Expenses Tracker UI views", () => {
     }));
 
     render(
-      <BudgetsView
-        expenses={[]}
+      <ExpenseFormDialog
+        open={true}
+        onOpenChange={vi.fn()}
         categories={DEFAULT_CATEGORIES}
-        budgets={[]}
-        monthKey="2026-12"
-        currency="INR"
-        onSaveBudget={onSaveBudget}
-        onDeleteBudget={vi.fn()}
+        editingExpense={null}
+        defaultDate="2026-12-01"
+        onSave={onSave}
         onCreateCategory={onCreateCategory}
-        onUpdateCategory={vi.fn()}
-        onDeleteCategory={vi.fn()}
       />,
     );
 
-    fireEvent.change(screen.getByLabelText("Monthly limit"), { target: { value: "25000" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save overall budget" }));
-    expect(onSaveBudget).toHaveBeenCalledWith(null, 2500000);
-
+    fireEvent.click(screen.getByRole("button", { name: /New category/i }));
     fireEvent.change(screen.getByPlaceholderText(/Category name/i), {
       target: { value: "Subscriptions" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Add category" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
     await waitFor(() => {
       expect(onCreateCategory).toHaveBeenCalledWith(
         expect.objectContaining({ name: "Subscriptions" }),
       );
     });
+
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "250" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save expense" }));
+
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ amountMinor: 25000, spentOn: "2026-12-01" }),
+      false,
+    );
   });
 });

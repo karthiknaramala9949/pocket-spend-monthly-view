@@ -9,7 +9,6 @@ import {
   LayoutDashboard,
   ListOrdered,
   Moon,
-  PiggyBank,
   Plus,
   Settings,
   Share,
@@ -18,7 +17,6 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { BudgetsView } from "@/components/expense-tracker/budgets-view";
 import {
   CollectionFormDialog,
   type CollectionFormValues,
@@ -35,17 +33,14 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   APP_NAME,
-  evaluateBudgetAlerts,
   formatLocalDate,
   formatMinorToInput,
   monthKeyFromDate,
-  monthKeyToBudgetDate,
   monthLabel,
   nextMonthKey,
   previousMonthKey,
   validateCollectionInput,
   type BackupPayload,
-  type BudgetEntry,
   type CategoryEntry,
   type CollectionEntry,
   type ExpenseEntry,
@@ -53,8 +48,6 @@ import {
 import {
   buildRestoredLocalData,
   createDefaultLocalData,
-  deleteBudgetFromDb,
-  deleteCategoryFromDb,
   deleteCollectionFromDb,
   deleteExpenseFromDb,
   dismissInstallBanner,
@@ -62,7 +55,6 @@ import {
   generateUuid,
   isInstallBannerDismissed,
   loadLocalDatabase,
-  putBudgetInDb,
   putCategoryInDb,
   putCollectionInDb,
   putExpenseInDb,
@@ -80,7 +72,7 @@ const InsightsView = lazy(() =>
   })),
 );
 
-type ActiveTab = "overview" | "transactions" | "collect" | "insights" | "budgets";
+type ActiveTab = "overview" | "transactions" | "collect" | "insights";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -182,31 +174,6 @@ function ExpensesTrackerPage() {
     updatePreferences({ ...data.preferences, theme: isCurrentlyDark ? "light" : "dark" });
   }, [data.preferences, updatePreferences]);
 
-  const checkBudgetThresholdsAfterChange = (
-    nextExpenses: readonly ExpenseEntry[],
-    nextCategories: readonly CategoryEntry[],
-    nextBudgets: readonly BudgetEntry[],
-    targetMonthKey: string,
-  ) => {
-    const evaluation = evaluateBudgetAlerts(
-      nextExpenses,
-      nextCategories,
-      nextBudgets,
-      targetMonthKey,
-    );
-    const exceeded = evaluation.alerts.filter((a) => a.status.level === "exceeded");
-    const approaching = evaluation.alerts.filter((a) => a.status.level === "approaching");
-    if (exceeded.length > 0) {
-      toast.error(
-        `Budget exceeded: ${exceeded.map((a) => `${a.label} (${Math.round(a.status.percentage)}%)`).join(", ")}`,
-      );
-    } else if (approaching.length > 0) {
-      toast.warning(
-        `Approaching budget limit: ${approaching.map((a) => `${a.label} (${Math.round(a.status.percentage)}%)`).join(", ")}`,
-      );
-    }
-  };
-
   const handleOpenAddExpense = useCallback(() => {
     setEditingExpense(null);
     setExpenseModalOpen(true);
@@ -250,12 +217,6 @@ function ExpensesTrackerPage() {
     void putExpenseInDb(entry);
 
     toast.success(editingExpense ? "Expense updated" : "Expense saved to device");
-    checkBudgetThresholdsAfterChange(
-      nextExpenses,
-      data.categories,
-      data.budgets,
-      values.spentOn.slice(0, 7),
-    );
 
     if (!keepOpen) {
       setExpenseModalOpen(false);
@@ -310,78 +271,6 @@ function ExpensesTrackerPage() {
     },
     [],
   );
-
-  const handleUpdateCategory = useCallback(
-    (category: CategoryEntry, updates: { name: string; iconKey: string; colorKey: string }) => {
-      const updated: CategoryEntry = {
-        ...category,
-        name: updates.name,
-        icon_key: updates.iconKey,
-        color_key: updates.colorKey,
-      };
-      setData((prev) => ({
-        ...prev,
-        categories: prev.categories.map((item) => (item.id === updated.id ? updated : item)),
-      }));
-      void putCategoryInDb(updated);
-      toast.success(`Category "${updated.name}" updated`);
-    },
-    [],
-  );
-
-  const handleDeleteCategory = useCallback((category: CategoryEntry) => {
-    setData((prev) => ({
-      ...prev,
-      categories: prev.categories.filter((c) => c.id !== category.id || c.user_id === null),
-      expenses: prev.expenses.map((e) =>
-        e.category_id === category.id ? { ...e, category_id: null } : e,
-      ),
-      budgets: prev.budgets.filter((b) => b.category_id !== category.id),
-    }));
-    void deleteCategoryFromDb(category.id);
-    toast.success(`Category "${category.name}" removed`);
-  }, []);
-
-  const handleSaveBudget = useCallback(
-    (categoryId: string | null, amountMinor: number) => {
-      const now = new Date().toISOString();
-      const budgetDate = monthKeyToBudgetDate(monthKey);
-      const existing = data.budgets.find(
-        (b) => b.budget_month === budgetDate && b.category_id === categoryId,
-      );
-
-      const budget: BudgetEntry = existing
-        ? { ...existing, amount_minor: amountMinor, updated_at: now }
-        : {
-            id: generateUuid(),
-            user_id: "local",
-            category_id: categoryId,
-            budget_month: budgetDate,
-            amount_minor: amountMinor,
-            created_at: now,
-            updated_at: now,
-          };
-
-      const nextBudgets = existing
-        ? data.budgets.map((b) => (b.id === budget.id ? budget : b))
-        : [...data.budgets, budget];
-
-      setData((prev) => ({ ...prev, budgets: nextBudgets }));
-      void putBudgetInDb(budget);
-      toast.success(categoryId ? "Category budget saved" : "Monthly budget saved");
-      checkBudgetThresholdsAfterChange(data.expenses, data.categories, nextBudgets, monthKey);
-    },
-    [data.budgets, data.categories, data.expenses, monthKey],
-  );
-
-  const handleDeleteBudget = useCallback((budget: BudgetEntry) => {
-    setData((prev) => ({
-      ...prev,
-      budgets: prev.budgets.filter((b) => b.id !== budget.id),
-    }));
-    void deleteBudgetFromDb(budget.id);
-    toast.success("Budget removed");
-  }, []);
 
   const handleRestoreBackup = async (payload: BackupPayload, mode: "merge" | "replace") => {
     const restored = buildRestoredLocalData(data, payload, mode);
@@ -515,7 +404,6 @@ function ExpensesTrackerPage() {
     { id: "transactions", label: "Transactions", mobileLabel: "Spends", icon: ListOrdered },
     { id: "collect", label: "Amount to Collect", mobileLabel: "Collect", icon: HandCoins },
     { id: "insights", label: "Insights", mobileLabel: "Insights", icon: BarChart3 },
-    { id: "budgets", label: "Budgets", mobileLabel: "Budgets", icon: PiggyBank },
   ];
 
   return (
@@ -718,7 +606,6 @@ function ExpensesTrackerPage() {
           <OverviewView
             expenses={data.expenses}
             categories={data.categories}
-            budgets={data.budgets}
             monthKey={monthKey}
             today={today}
             currency={data.preferences.currency}
@@ -762,66 +649,101 @@ function ExpensesTrackerPage() {
             />
           </Suspense>
         )}
-
-        {activeTab === "budgets" && (
-          <BudgetsView
-            expenses={data.expenses}
-            categories={data.categories}
-            budgets={data.budgets}
-            monthKey={monthKey}
-            currency={data.preferences.currency}
-            onSaveBudget={handleSaveBudget}
-            onDeleteBudget={handleDeleteBudget}
-            onCreateCategory={handleCreateCategory}
-            onUpdateCategory={handleUpdateCategory}
-            onDeleteCategory={handleDeleteCategory}
-          />
-        )}
       </main>
 
-      {/* Mobile Quick Add FAB */}
-      <button
-        type="button"
-        onClick={activeTab === "collect" ? handleOpenAddCollection : handleOpenAddExpense}
-        aria-label={activeTab === "collect" ? "Add Person" : "Add Expense"}
-        className="fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-30 flex h-13 w-13 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg transition-transform active:scale-95 md:hidden"
-      >
-        <Plus className="h-6 w-6" />
-      </button>
-
-      {/* Mobile Bottom Navigation */}
-      <nav
-        aria-label="Mobile navigation"
-        className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur-md md:hidden"
-      >
-        <div className="px-safe mx-auto grid max-w-lg grid-cols-5 items-center py-1 max-md:landscape:py-0.5">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-label={item.label}
-                onClick={() => setActiveTab(item.id)}
-                className={cn(
-                  "flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl py-1 text-[11px] font-medium transition-all active:scale-95 max-md:landscape:min-h-10",
-                  active ? "text-primary" : "text-muted-foreground",
-                )}
-              >
-                <span
+      {/* Mobile Curved Bottom Navigation with Centered Add Button */}
+      <nav aria-label="Mobile navigation" className="fixed inset-x-0 bottom-0 z-30 md:hidden">
+        <div className="relative mx-auto flex h-16 w-full items-stretch">
+          {/* Left curved bar wing */}
+          <div className="flex flex-1 items-center justify-around border-t bg-background pl-[env(safe-area-inset-left,0px)] shadow-[0_-4px_20px_rgba(0,0,0,0.06)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.35)]">
+            {navItems.slice(0, 2).map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-label={item.label}
+                  onClick={() => setActiveTab(item.id)}
                   className={cn(
-                    "flex h-6 w-10 items-center justify-center rounded-full transition-colors",
-                    active && "bg-primary/12",
+                    "flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl py-1 text-[11px] font-medium transition-all active:scale-95",
+                    active ? "text-primary" : "text-muted-foreground",
                   )}
                 >
-                  <Icon className="h-4.5 w-4.5" />
-                </span>
-                <span className="truncate">{item.mobileLabel}</span>
-              </button>
-            );
-          })}
+                  <span
+                    className={cn(
+                      "flex h-6 w-10 items-center justify-center rounded-full transition-colors",
+                      active && "bg-primary/12",
+                    )}
+                  >
+                    <Icon className="h-4.5 w-4.5" />
+                  </span>
+                  <span className="truncate">{item.mobileLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Center concave curved cradle + floating circular Add button */}
+          <div className="relative flex w-[112px] shrink-0 items-center justify-center">
+            <svg
+              viewBox="0 0 112 64"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M 0 0.5 H 10 C 22 0.5 26 11 30 22 C 35 35 46 41 56 41 C 66 41 77 35 82 22 C 86 11 90 0.5 102 0.5 H 112 V 64 H 0 Z"
+                fill="var(--background)"
+              />
+              <path
+                d="M 0 0.5 H 10 C 22 0.5 26 11 30 22 C 35 35 46 41 56 41 C 66 41 77 35 82 22 C 86 11 90 0.5 102 0.5 H 112"
+                fill="none"
+                stroke="var(--border)"
+                strokeWidth="1"
+              />
+            </svg>
+            <button
+              type="button"
+              onClick={activeTab === "collect" ? handleOpenAddCollection : handleOpenAddExpense}
+              aria-label={activeTab === "collect" ? "Add Person" : "Add Expense"}
+              className="relative -top-5 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30 ring-4 ring-primary/15 transition-transform active:scale-95"
+            >
+              <Plus className="h-6 w-6" />
+            </button>
+          </div>
+
+          {/* Right curved bar wing */}
+          <div className="flex flex-1 items-center justify-around border-t bg-background pr-[env(safe-area-inset-right,0px)] shadow-[0_-4px_20px_rgba(0,0,0,0.06)] dark:shadow-[0_-4px_24px_rgba(0,0,0,0.35)]">
+            {navItems.slice(2, 4).map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-label={item.label}
+                  onClick={() => setActiveTab(item.id)}
+                  className={cn(
+                    "flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl py-1 text-[11px] font-medium transition-all active:scale-95",
+                    active ? "text-primary" : "text-muted-foreground",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex h-6 w-10 items-center justify-center rounded-full transition-colors",
+                      active && "bg-primary/12",
+                    )}
+                  >
+                    <Icon className="h-4.5 w-4.5" />
+                  </span>
+                  <span className="truncate">{item.mobileLabel}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
+        <div className="h-[env(safe-area-inset-bottom,0px)] bg-background" />
       </nav>
 
       {/* Modals & Drawers */}

@@ -1,24 +1,14 @@
 import { memo } from "react";
-import {
-  AlertTriangle,
-  ArrowRight,
-  CalendarDays,
-  Plus,
-  TrendingDown,
-  TrendingUp,
-  Wallet,
-} from "lucide-react";
+import { ArrowRight, CalendarDays, Plus, TrendingDown, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  evaluateBudgetAlerts,
   formatCurrency,
   friendlyDateLabel,
   monthBounds,
   monthLabel,
   summarizeByCategory,
   summarizeExpenses,
-  type BudgetEntry,
   type CategoryEntry,
   type ExpenseEntry,
 } from "@/lib/expense-domain";
@@ -28,19 +18,17 @@ import { CategoryIconBadge, getCategoryColor } from "./category-meta";
 type OverviewViewProps = {
   expenses: readonly ExpenseEntry[];
   categories: readonly CategoryEntry[];
-  budgets: readonly BudgetEntry[];
   monthKey: string;
   today: string;
   currency: string;
   onAddExpense: () => void;
   onEditExpense: (expense: ExpenseEntry) => void;
-  onNavigateTab: (tab: "overview" | "transactions" | "insights" | "budgets") => void;
+  onNavigateTab: (tab: "overview" | "transactions" | "collect" | "insights") => void;
 };
 
 export const OverviewView = memo(function OverviewView({
   expenses,
   categories,
-  budgets,
   monthKey,
   today,
   currency,
@@ -50,7 +38,6 @@ export const OverviewView = memo(function OverviewView({
 }: OverviewViewProps) {
   const summary = summarizeExpenses(expenses, monthKey, today);
   const categoryBreakdown = summarizeByCategory(expenses, categories, monthKey);
-  const budgetSummary = evaluateBudgetAlerts(expenses, categories, budgets, monthKey);
 
   const { start, end } = monthBounds(monthKey);
   const monthExpenses = expenses
@@ -121,98 +108,8 @@ export const OverviewView = memo(function OverviewView({
               Add Expense
             </Button>
           </div>
-
-          {/* Overall Budget strip */}
-          <div className="mt-4 rounded-xl border bg-background/80 p-3 backdrop-blur-xs sm:mt-5 sm:p-3.5">
-            {budgetSummary.overallBudget && budgetSummary.overallStatus ? (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-foreground">
-                    Monthly Budget ({Math.round(budgetSummary.overallStatus.percentage)}% used)
-                  </span>
-                  <span className="tabular-nums text-muted-foreground">
-                    {budgetSummary.overallStatus.level === "exceeded" ? (
-                      <span className="font-semibold text-destructive">
-                        Over by{" "}
-                        {formatCurrency(
-                          budgetSummary.overallSpentMinor -
-                            budgetSummary.overallBudget.amount_minor,
-                          currency,
-                        )}
-                      </span>
-                    ) : (
-                      <span>
-                        <strong className="text-foreground">
-                          {formatCurrency(budgetSummary.overallStatus.remainingMinor, currency)}
-                        </strong>{" "}
-                        left of {formatCurrency(budgetSummary.overallBudget.amount_minor, currency)}
-                      </span>
-                    )}
-                  </span>
-                </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
-                  <div
-                    className={cn(
-                      "h-full rounded-full transition-all",
-                      budgetSummary.overallStatus.level === "exceeded"
-                        ? "bg-destructive"
-                        : budgetSummary.overallStatus.level === "approaching"
-                          ? "bg-amber-500"
-                          : "bg-primary",
-                    )}
-                    style={{ width: `${budgetSummary.overallStatus.progress}%` }}
-                  />
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-                  <Wallet className="h-4 w-4 shrink-0 text-primary" />
-                  <span className="truncate">
-                    No monthly budget set for {monthLabel(monthKey)}.
-                  </span>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-9 sm:h-8"
-                  onClick={() => onNavigateTab("budgets")}
-                >
-                  Set monthly budget
-                </Button>
-              </div>
-            )}
-          </div>
         </CardContent>
       </Card>
-
-      {/* Budget Warnings Banner */}
-      {budgetSummary.alerts.length > 0 && (
-        <button
-          type="button"
-          onClick={() => onNavigateTab("budgets")}
-          className="flex w-full items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-left transition-colors active:scale-[0.99] hover:bg-amber-500/15"
-        >
-          <div className="flex min-w-0 items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            <div className="min-w-0 space-y-0.5 text-xs">
-              <p className="font-semibold text-foreground">
-                {budgetSummary.alerts.some((a) => a.status.level === "exceeded")
-                  ? "Budget limit exceeded"
-                  : "Approaching budget limit (80%+)"}
-              </p>
-              <p className="truncate text-muted-foreground">
-                {budgetSummary.alerts
-                  .slice(0, 3)
-                  .map((alert) => `${alert.label} (${Math.round(alert.status.percentage)}%)`)
-                  .join(" · ")}
-              </p>
-            </div>
-          </div>
-          <span className="shrink-0 text-xs font-semibold text-primary">Review</span>
-        </button>
-      )}
 
       {/* Quick Summary Cards */}
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">

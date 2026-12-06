@@ -210,7 +210,7 @@ export function SettingsBackupDialog({
           <div className="min-w-0 rounded-lg border bg-background p-2">
             <p className="text-muted-foreground">Records</p>
             <p className="mt-0.5 truncate font-semibold tabular-nums">
-              {activeExpensesCount} exp · {budgets.length} bdg · {collections.length} col
+              {activeExpensesCount} exp · {collections.length} col
             </p>
           </div>
           <div className="min-w-0 rounded-lg border bg-background p-2">
